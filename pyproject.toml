@@ -1,0 +1,22 @@
+[project]
+name = "antm-knowledgebase"
+version = "0.1.0"
+description = "Vector knowledge base over wellspringquestions.com"
+requires-python = ">=3.12"
+dependencies = [
+    "qdrant-client>=1.12",
+    "httpx>=0.27",
+    "trafilatura>=1.12",
+    "beautifulsoup4>=4.12",
+    "tiktoken>=0.8",
+    "pydantic-settings>=2.5",
+    "click>=8.1",
+    "python-dotenv>=1.0",
+]
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+packages = ["src"]
