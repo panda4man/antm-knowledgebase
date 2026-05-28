@@ -20,3 +20,12 @@ build-backend = "setuptools.build_meta"
 
 [tool.setuptools]
 packages = ["src"]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8",
+    "pymupdf>=1.24",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
