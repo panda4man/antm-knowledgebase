@@ -69,6 +69,7 @@ class Store:
         chunk_text: str,
         content_hash: str,
         chunk_index: int,
+        source: str = "site",
     ) -> None:
         point = qm.PointStruct(
             id=pid,
@@ -79,6 +80,7 @@ class Store:
                 "chunk_text": chunk_text,
                 "content_hash": content_hash,
                 "chunk_index": chunk_index,
+                "source": source,
                 "ingested_at": datetime.now(timezone.utc).isoformat(),
             },
         )

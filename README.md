@@ -37,15 +37,43 @@ docker compose run --rm app python -m src.query "When was Wellspring Church foun
 `src.ingest` deduplicates by chunk content hash. Re-running after a fresh `scripts/scrape.sh`
 will only embed chunks whose text changed.
 
+## Newsletters (Sword and Trowel)
+
+Second source: scanned newsletter PDFs in `sword-and-trowel/`, named
+`{season}-YYYY.pdf` (e.g. `winter-2013.pdf`). OCR runs on the host (Apple
+Vision, macOS-only); ingest runs in the container into the same `wellspring`
+collection, tagged `source=newsletter`.
+
+```bash
+# 0. One-time host setup
+python3 -m venv .venv && .venv/bin/pip install -e '.[dev]'
+
+# 1. OCR PDFs -> cached per-page text (host; needs macOS + swiftc)
+.venv/bin/python -m scripts.ocr_newsletters
+
+# 2. Ingest cached text into Qdrant (container)
+docker compose run --rm app python -m src.ingest_newsletters
+
+# 3. Query as usual — answers now cite newsletter issues + pages
+docker compose run --rm app python -m src.query "What did the Winter 2013 issue say?"
+```
+
+Re-run safely: OCR skips pages already cached (use `--force` to redo), and
+ingest skips chunks whose text is unchanged.
+
 ## Layout
 
 ```
-scripts/scrape.sh    wget mirror
-src/config.py        env-driven settings
-src/parse.py         HTML → clean text
-src/chunk.py         text → overlapping chunks
-src/embed.py         Ollama embeddings client
-src/store.py         Qdrant client
-src/ingest.py        ingest CLI
-src/query.py         query CLI
+scripts/scrape.sh           wget mirror
+scripts/ocr_newsletters.py  newsletter PDF -> per-page text (host, Apple Vision)
+scripts/vision_ocr.swift    Apple Vision OCR helper (compiled on first use)
+src/config.py               env-driven settings
+src/parse.py                HTML → clean text
+src/chunk.py                text → overlapping chunks
+src/embed.py                Ollama embeddings client
+src/store.py                Qdrant client
+src/newsletter.py           newsletter filename → issue identity
+src/ingest.py               site ingest CLI
+src/ingest_newsletters.py   newsletter ingest CLI
+src/query.py                query CLI
 ```
