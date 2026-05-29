@@ -25,10 +25,40 @@ _EXTRACT_SYSTEM = (
     "{\"churches\": [], \"people\": []}."
 )
 
+_NARRATIVE_EXTRACT_SYSTEM = (
+    "You extract family and event facts from ONE OCR'd ANTM newsletter passage. "
+    "Return JSON with keys \"churches\" and \"people\".\n"
+    "churches: any church mentioned with an open or close date. Include name, "
+    "opened (year/date if stated), closed (year/date if stated, else null).\n"
+    "people: any person mentioned with family relations or membership events. "
+    "For each person: name, roles (empty list), family (list of {relation, person} "
+    "where relation is 'parent', 'child', 'spouse', or 'sibling'), "
+    "events (list of {type, church, date, note} where type is 'joined', 'left', "
+    "'founded', or 'closed'; date is the year/date mentioned or null; note is a "
+    "brief phrase from the text explaining the event, or null).\n"
+    "Use ONLY what the passage states. If nothing relevant, return "
+    "{\"churches\": [], \"people\": []}."
+)
+
 
 def _is_directory_chunk(text: str) -> bool:
     """True for the member-church directory footer (which also holds the officer roster)."""
     return "current member churches" in text.lower()
+
+_NARRATIVE_KEYWORDS = frozenset({
+    "son", "daughter", "child", "children", "grandchild", "grandchildren",
+    "wife", "husband", "married", "spouse", "sibling", "brother", "sister",
+    "father", "mother", "parent", "family",
+    "joined", "left", "departed", "founded", "opened", "closed", "planted",
+    "passed away", "died", "moved", "transferred",
+})
+
+def _is_narrative_chunk(text: str) -> bool:
+    """True for narrative passages likely to contain family or event facts."""
+    low = text.lower()
+    if _is_directory_chunk(low):   # directory footers are handled by the other pass
+        return False
+    return any(kw in low for kw in _NARRATIVE_KEYWORDS)
 
 _PLACEHOLDERS: frozenset[str] = frozenset({
     "not specified", "unknown", "n/a", "none", "not stated",
@@ -258,13 +288,18 @@ def _iter_chunks(collection: str | None):
 @click.option("--limit", type=int, default=None, help="Process only the first N chunks")
 @click.option("--all-chunks/--directory-only", default=False,
               help="Process all chunks (default: only member-church directory footers)")
+@click.option("--narrative-only", is_flag=True, default=False,
+              help="Process only narrative chunks (family/event keywords); uses narrative prompt")
 @click.option("--resolve/--no-resolve", default=True,
               help="Run LLM consolidation pass to merge OCR duplicates (default: on)")
 def main(out: str, collection: str | None, limit: int | None, all_chunks: bool,
-         resolve: bool) -> None:
+         narrative_only: bool, resolve: bool) -> None:
     """Extract structured church/person facts from the corpus into a reviewable JSON."""
     chunks = list(_iter_chunks(collection))
-    if not all_chunks:
+    if narrative_only:
+        chunks = [(t, u) for (t, u) in chunks if _is_narrative_chunk(t)]
+        click.echo(f"{len(chunks)} narrative chunks matched.", err=True)
+    elif not all_chunks:
         chunks = [(t, u) for (t, u) in chunks if _is_directory_chunk(t)]
         click.echo(f"{len(chunks)} directory chunks matched.", err=True)
     if limit is not None:
@@ -272,12 +307,15 @@ def main(out: str, collection: str | None, limit: int | None, all_chunks: bool,
     click.echo(f"extracting from {len(chunks)} chunks with {settings.EXTRACT_MODEL} "
                f"(concurrency {settings.EXTRACT_CONCURRENCY})...", err=True)
 
+    extract_system = _NARRATIVE_EXTRACT_SYSTEM if narrative_only else _EXTRACT_SYSTEM
+
     def work(item):
         text, url = item
         if not text.strip():
             return {"churches": [], "people": []}
         try:
-            return _extract_chunk(text, url, _chat_json)
+            return _extract_chunk(text, url,
+                                  lambda t: _chat_json(t, system=extract_system))
         except Exception as e:
             click.echo(f"  chunk {url} failed: {e}", err=True)
             return {"churches": [], "people": []}
@@ -286,22 +324,19 @@ def main(out: str, collection: str | None, limit: int | None, all_chunks: bool,
         candidates = list(pool.map(work, chunks))
 
     facts = _normalize(candidates)
-
-    if resolve:
+    if resolve and not narrative_only:   # resolve only meaningful on directory pass
         try:
             facts = _resolve_canonical(facts, _chat_json)
             click.echo("LLM consolidation pass complete.", err=True)
         except Exception as e:
-            click.echo(f"LLM consolidation pass failed (keeping unresolved facts): {e}",
-                       err=True)
-
+            click.echo(f"consolidation failed, keeping raw: {e}", err=True)
     facts = _postclean(facts)
-
-    resolution_note = "with LLM consolidation" if resolve else "without LLM consolidation"
     Path(out).parent.mkdir(parents=True, exist_ok=True)
     Path(out).write_text(json.dumps(facts, indent=2, ensure_ascii=False), encoding="utf-8")
-    click.echo(f"wrote {len(facts['churches'])} churches, {len(facts['people'])} people "
-               f"({resolution_note}) -> {out}", err=True)
+    click.echo(
+        f"wrote {len(facts['churches'])} churches, {len(facts['people'])} people"
+        f"{' (with LLM consolidation)' if resolve and not narrative_only else ''} -> {out}",
+        err=True)
 
 
 if __name__ == "__main__":

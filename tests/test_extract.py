@@ -213,3 +213,17 @@ def test_resolve_canonical_reattaches_provenance():
     church = result["churches"][0]
     assert {"url": "u1"} in church.get("provenance", []), \
         "provenance from candidate must be re-attached to the canonical record"
+
+
+from src.extract import _is_narrative_chunk
+
+
+def test_is_narrative_chunk():
+    assert _is_narrative_chunk(
+        "Norman James Jr. is the son of Norman and Rebecca. He grew up in Bridgeville.")
+    assert _is_narrative_chunk(
+        "Pastor Eric James left the church in 2005 to plant a new congregation.")
+    assert not _is_narrative_chunk(
+        "Current Member Churches Include: Lakeview Christian Life Church Bridgeville.")
+    assert not _is_narrative_chunk(
+        "Periodical postage rates paid at Pittsburgh PA and additional mailing offices.")
