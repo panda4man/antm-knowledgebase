@@ -1,7 +1,13 @@
 from __future__ import annotations
 
+import json as _json
 import sqlite3
 from collections.abc import Callable
+from pathlib import Path
+
+import click
+
+from src.config import settings
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS church (
@@ -135,11 +141,11 @@ _STRUCT_ANSWER_SYSTEM = (
 
 
 def _default_chat(messages: list[dict]) -> str:
-    from src.query import _chat_once  # lazy import avoids a circular import
+    from src.query import _chat_once  # lazy import: query.py imports facts.py (router wiring), so a top-level import here would be circular
     return _chat_once(messages)
 
 
-def answer_structured(question: str, conn: sqlite3.Connection, chat_fn=None) -> str:
+def answer_structured(question: str, conn: sqlite3.Connection, chat_fn: Callable[[list[dict]], str] | None = None) -> str:
     chat_fn = chat_fn or _default_chat
     q = question.lower()
     if any(k in q for k in _ROLE_KEYWORDS):
@@ -159,14 +165,6 @@ def answer_structured(question: str, conn: sqlite3.Connection, chat_fn=None) -> 
         {"role": "user", "content": f"Question: {question}\n\n{kind}:\n{facts}"},
     ]
     return chat_fn(messages)
-
-
-import json as _json
-from pathlib import Path
-
-import click
-
-from src.config import settings
 
 
 @click.command()

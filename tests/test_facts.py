@@ -55,6 +55,7 @@ def test_roles_at_church():
     conn = connect(":memory:")
     load_from_json(conn, _SAMPLE)
     rows = roles_at(conn, "Lakeview Christian Life Church")
+    assert len(rows) == 1
     assert (rows[0]["name"], rows[0]["title"]) == ("Norman H. James Sr.", "senior apostle")
 
 
@@ -103,3 +104,20 @@ def test_answer_structured_empty_store_is_not_found():
 
     out = answer_structured("where were all churches located?", conn, chat_fn=boom)
     assert out == "Not found in source material."
+
+
+def test_answer_structured_roles_branch():
+    conn = connect(":memory:")
+    load_from_json(conn, _SAMPLE)
+    captured = {}
+
+    def fake_chat(messages):
+        captured["user"] = messages[-1]["content"]
+        return "Norman H. James Sr. is the senior apostle."
+
+    out = answer_structured("who are the pastors and apostles?", conn, chat_fn=fake_chat)
+    assert "Norman H. James Sr." in captured["user"]
+    assert "senior apostle" in captured["user"]
+    # must NOT contain raw location strings (proves roles branch, not locations branch)
+    assert "Bridgeville, Pennsylvania, USA" not in captured["user"]
+    assert out == "Norman H. James Sr. is the senior apostle."
