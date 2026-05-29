@@ -1,5 +1,7 @@
 data/*
 !data/eval/
+!data/facts/
+data/facts/facts.db
 sword-and-trowel/
 .env
 __pycache__/
