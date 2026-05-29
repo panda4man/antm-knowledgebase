@@ -45,6 +45,7 @@ def _is_directory_chunk(text: str) -> bool:
     """True for the member-church directory footer (which also holds the officer roster)."""
     return "current member churches" in text.lower()
 
+
 _NARRATIVE_KEYWORDS = frozenset({
     "son", "daughter", "child", "children", "grandchild", "grandchildren",
     "wife", "husband", "married", "spouse", "sibling", "brother", "sister",

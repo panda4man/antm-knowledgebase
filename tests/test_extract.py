@@ -1,6 +1,6 @@
 import json
 
-from src.extract import _normalize, _extract_chunk, _is_directory_chunk, _coerce_roles, _resolve_canonical, _postclean
+from src.extract import _normalize, _extract_chunk, _is_directory_chunk, _coerce_roles, _resolve_canonical, _postclean, _is_narrative_chunk
 
 
 def test_normalize_drops_junk_and_placeholders():
@@ -213,9 +213,6 @@ def test_resolve_canonical_reattaches_provenance():
     church = result["churches"][0]
     assert {"url": "u1"} in church.get("provenance", []), \
         "provenance from candidate must be re-attached to the canonical record"
-
-
-from src.extract import _is_narrative_chunk
 
 
 def test_is_narrative_chunk():
