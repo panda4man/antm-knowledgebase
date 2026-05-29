@@ -11,13 +11,37 @@ from src.config import settings
 from src.store import Store
 
 _EXTRACT_SYSTEM = (
-    "You extract structured facts from ONE OCR'd church-newsletter passage. "
-    "Return JSON with keys \"churches\" and \"people\". For each church: name, city, "
-    "region, country, status ('open'/'closed' if stated, else null). For each person: "
-    "name and roles (a list of {church, title} where title is pastor / senior pastor / "
-    "elder / bishop / apostle / etc.). Use ONLY the passage. If a passage has none, "
-    "return {\"churches\": [], \"people\": []}."
+    "You extract ANTM (Association of New Testament Ministries) church facts from ONE "
+    "OCR'd newsletter passage. Return JSON with keys \"churches\" and \"people\". "
+    "Only include actual churches/congregations — NOT schools, academies, ministries, "
+    "or the ANTM organization itself. For each church: name (as written), city, region "
+    "(state or province), country. Use null for any field the passage does not state; "
+    "do NOT repeat the country as the region. status is 'open' or 'closed' only if "
+    "explicitly stated, else null. For each person: name and roles (a list of "
+    "{church, title} where title is pastor / senior pastor / elder / bishop / apostle / "
+    "etc.). Use ONLY the passage. If a passage has none, return "
+    "{\"churches\": [], \"people\": []}."
 )
+
+_PLACEHOLDERS: frozenset[str] = frozenset({
+    "not specified", "unknown", "n/a", "none", "not stated",
+})
+
+_JUNK_NAMES: frozenset[str] = frozenset({
+    "antm churches", "antm", "not specified", "the church", "church", "antm ministries",
+})
+
+
+def _clean(value: str | None) -> str | None:
+    """Return None if value is empty, whitespace, or a known placeholder string."""
+    if value is None:
+        return None
+    stripped = value.strip()
+    if not stripped:
+        return None
+    if stripped.lower() in _PLACEHOLDERS:
+        return None
+    return stripped
 
 
 def _extract_chunk(text: str, url: str, chat_json) -> dict:
@@ -66,14 +90,14 @@ def _normalize(candidates: list[dict]) -> dict:
     for cand in candidates:
         for c in cand.get("churches", []):
             key = _norm_key(c.get("name", ""))
-            if not key:
+            if not key or key in _JUNK_NAMES:
                 continue
             rec = churches.setdefault(key, {
                 "name": c["name"], "city": None, "region": None,
                 "country": None, "status": None, "provenance": []})
             for f in ("city", "region", "country", "status"):
-                if not rec[f] and c.get(f):
-                    rec[f] = c[f]
+                if not rec[f]:
+                    rec[f] = _clean(c.get(f))
             if c.get("_prov"):
                 rec["provenance"].append(c["_prov"])
         for p in cand.get("people", []):

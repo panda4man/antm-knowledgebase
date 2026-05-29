@@ -1,6 +1,39 @@
 from src.extract import _normalize, _extract_chunk
 
 
+def test_normalize_drops_junk_and_placeholders():
+    candidates = [
+        {"churches": [
+            # junk name — should be dropped entirely
+            {"name": "ANTM churches", "country": "USA",
+             "_prov": {"url": "newsletter://x"}},
+            # placeholder region — church kept, but region should be None
+            {"name": "Yokohama Church", "city": "Yokohama",
+             "region": "Not specified", "country": "Japan",
+             "_prov": {"url": "newsletter://x"}},
+            # valid church — must survive unchanged
+            {"name": "Bridgeville Community Church", "city": "Bridgeville",
+             "region": "Pennsylvania", "country": "USA",
+             "_prov": {"url": "newsletter://x"}},
+        ]},
+    ]
+    out = _normalize(candidates)
+    names = {c["name"] for c in out["churches"]}
+
+    # junk name dropped
+    assert "ANTM churches" not in names
+
+    # valid churches present
+    assert "Yokohama Church" in names
+    assert "Bridgeville Community Church" in names
+
+    # placeholder region cleaned to None
+    yoko = next(c for c in out["churches"] if c["name"] == "Yokohama Church")
+    assert yoko["region"] is None
+    assert yoko["city"] == "Yokohama"
+    assert yoko["country"] == "Japan"
+
+
 def test_normalize_dedupes_churches_and_merges_fields():
     candidates = [
         {"churches": [{"name": "Lakeview Christian Life Church", "city": "Bridgeville",
