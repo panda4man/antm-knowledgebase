@@ -1,10 +1,14 @@
 from __future__ import annotations
 
 import json
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 
+import click
 import httpx
 
 from src.config import settings
+from src.store import Store
 
 _EXTRACT_SYSTEM = (
     "You extract structured facts from ONE OCR'd church-newsletter passage. "
@@ -43,7 +47,7 @@ def _chat_json(text: str) -> dict:
     }
     resp = httpx.post(url, json=payload, timeout=None)
     resp.raise_for_status()
-    content = resp.json().get("message", {}).get("content", "{}")
+    content = resp.json().get("message", {}).get("content") or "{}"
     try:
         return json.loads(content)
     except json.JSONDecodeError:
@@ -86,14 +90,6 @@ def _normalize(candidates: list[dict]) -> dict:
     return {"churches": list(churches.values()), "people": list(people.values())}
 
 
-from concurrent.futures import ThreadPoolExecutor
-from pathlib import Path
-
-import click
-
-from src.store import Store
-
-
 def _iter_chunks(collection: str | None):
     store = Store(collection=collection)
     offset = None
@@ -116,7 +112,7 @@ def _iter_chunks(collection: str | None):
 def main(out: str, collection: str | None, limit: int | None) -> None:
     """Extract structured church/person facts from the corpus into a reviewable JSON."""
     chunks = list(_iter_chunks(collection))
-    if limit:
+    if limit is not None:
         chunks = chunks[:limit]
     click.echo(f"extracting from {len(chunks)} chunks with {settings.EXTRACT_MODEL} "
                f"(concurrency {settings.EXTRACT_CONCURRENCY})...", err=True)
@@ -127,7 +123,7 @@ def main(out: str, collection: str | None, limit: int | None) -> None:
             return {"churches": [], "people": []}
         try:
             return _extract_chunk(text, url, _chat_json)
-        except httpx.HTTPError as e:
+        except Exception as e:
             click.echo(f"  chunk {url} failed: {e}", err=True)
             return {"churches": [], "people": []}
 
