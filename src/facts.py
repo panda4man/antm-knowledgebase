@@ -120,3 +120,42 @@ def route(question: str, llm_fallback: Callable[[str], bool] | None = None) -> s
     if llm_fallback is not None:
         return "structured" if llm_fallback(question) else "semantic"
     return "semantic"
+
+
+NOT_FOUND = "Not found in source material."
+
+_ROLE_KEYWORDS = ("pastor", "elder", "bishop", "apostle", "hierarchy",
+                  "role", "roles", "who leads", "who led")
+
+_STRUCT_ANSWER_SYSTEM = (
+    "You answer using ONLY the facts listed below, which were extracted from the "
+    "ANTM church records. List them clearly. If the facts do not address the "
+    f'question, reply exactly: "{NOT_FOUND}" Do not use outside knowledge.'
+)
+
+
+def _default_chat(messages: list[dict]) -> str:
+    from src.query import _chat_once  # lazy import avoids a circular import
+    return _chat_once(messages)
+
+
+def answer_structured(question: str, conn: sqlite3.Connection, chat_fn=None) -> str:
+    chat_fn = chat_fn or _default_chat
+    q = question.lower()
+    if any(k in q for k in _ROLE_KEYWORDS):
+        rows = all_roles(conn)
+        facts = "\n".join(
+            f"- {r['person']} — {r['title']}"
+            + (f" at {r['church']}" if r["church"] else "")
+            for r in rows)
+        kind = "ANTM church leadership and roles"
+    else:
+        facts = "\n".join(f"- {name}: {loc}" for name, loc in church_locations(conn))
+        kind = "ANTM member churches and their locations"
+    if not facts.strip():
+        return NOT_FOUND
+    messages = [
+        {"role": "system", "content": _STRUCT_ANSWER_SYSTEM},
+        {"role": "user", "content": f"Question: {question}\n\n{kind}:\n{facts}"},
+    ]
+    return chat_fn(messages)

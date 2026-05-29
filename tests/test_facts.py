@@ -73,3 +73,33 @@ def test_route_semantic_default():
 def test_route_llm_fallback_when_no_keyword():
     assert route("tell me about Norman", llm_fallback=lambda q: True) == "structured"
     assert route("tell me about Norman", llm_fallback=lambda q: False) == "semantic"
+
+
+from src.facts import answer_structured
+
+
+def test_answer_structured_locations_feeds_clean_facts():
+    conn = connect(":memory:")
+    load_from_json(conn, _SAMPLE)
+    captured = {}
+
+    def fake_chat(messages):
+        captured["user"] = messages[-1]["content"]
+        return "All ANTM churches and where they are located: ..."
+
+    out = answer_structured("where were all churches located?", conn, chat_fn=fake_chat)
+    assert "Bridgeville, Pennsylvania, USA" in captured["user"]
+    assert "Kharagpur, India" in captured["user"]
+    assert out.startswith("All ANTM churches")
+
+
+def test_answer_structured_empty_store_is_not_found():
+    conn = connect(":memory:")
+    from src.facts import init_schema
+    init_schema(conn)
+
+    def boom(messages):
+        raise AssertionError("must not call the LLM with no facts")
+
+    out = answer_structured("where were all churches located?", conn, chat_fn=boom)
+    assert out == "Not found in source material."
