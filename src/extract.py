@@ -1,5 +1,54 @@
 from __future__ import annotations
 
+import json
+
+import httpx
+
+from src.config import settings
+
+_EXTRACT_SYSTEM = (
+    "You extract structured facts from ONE OCR'd church-newsletter passage. "
+    "Return JSON with keys \"churches\" and \"people\". For each church: name, city, "
+    "region, country, status ('open'/'closed' if stated, else null). For each person: "
+    "name and roles (a list of {church, title} where title is pastor / senior pastor / "
+    "elder / bishop / apostle / etc.). Use ONLY the passage. If a passage has none, "
+    "return {\"churches\": [], \"people\": []}."
+)
+
+
+def _extract_chunk(text: str, url: str, chat_json) -> dict:
+    """Extract church/person facts from one chunk; tag each record with provenance."""
+    raw = chat_json(text)
+    prov = {"url": url, "excerpt": text[:160]}
+    for c in raw.get("churches", []):
+        c["_prov"] = prov
+    for p in raw.get("people", []):
+        p["_prov"] = prov
+    return {"churches": raw.get("churches", []), "people": raw.get("people", [])}
+
+
+def _chat_json(text: str) -> dict:
+    """One structured-output extraction call against the configured extract model."""
+    url = (settings.EXTRACT_URL or settings.OLLAMA_LM_URL).rstrip("/") + "/api/chat"
+    payload = {
+        "model": settings.EXTRACT_MODEL,
+        "messages": [
+            {"role": "system", "content": _EXTRACT_SYSTEM},
+            {"role": "user", "content": text},
+        ],
+        "stream": False,
+        "format": "json",
+        "options": {"temperature": 0},
+        "think": False,
+    }
+    resp = httpx.post(url, json=payload, timeout=None)
+    resp.raise_for_status()
+    content = resp.json().get("message", {}).get("content", "{}")
+    try:
+        return json.loads(content)
+    except json.JSONDecodeError:
+        return {"churches": [], "people": []}
+
 
 def _norm_key(name: str) -> str:
     return " ".join(name.split()).strip().lower()
