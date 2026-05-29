@@ -1,6 +1,6 @@
 import json
 
-from src.extract import _normalize, _extract_chunk, _is_directory_chunk, _coerce_roles, _resolve_canonical
+from src.extract import _normalize, _extract_chunk, _is_directory_chunk, _coerce_roles, _resolve_canonical, _postclean
 
 
 def test_normalize_drops_junk_and_placeholders():
@@ -143,6 +143,49 @@ def test_resolve_canonical_keeps_candidates_when_model_returns_empty():
 
     assert len(result["churches"]) == 1, "original church must be preserved when model returns empty"
     assert result["churches"][0]["name"] == "Riverside Fellowship"
+
+
+def test_postclean_nulls_region_equal_country():
+    facts = {
+        "churches": [{"name": "X", "region": "Brazil", "country": "Brazil"}],
+        "people": [],
+    }
+    result = _postclean(facts)
+    church = result["churches"][0]
+    assert church["region"] is None
+    assert church["country"] == "Brazil"
+
+
+def test_postclean_dedupes_churches_by_name():
+    facts = {
+        "churches": [
+            {"name": "Grace Church", "city": "São Paulo", "provenance": [{"url": "u1"}]},
+            {"name": "grace church", "region": "SP", "provenance": [{"url": "u2"}]},
+        ],
+        "people": [],
+    }
+    result = _postclean(facts)
+    assert len(result["churches"]) == 1
+    church = result["churches"][0]
+    assert church["city"] == "São Paulo"
+    assert church["region"] == "SP"
+    urls = {p["url"] for p in church["provenance"]}
+    assert urls == {"u1", "u2"}
+
+
+def test_postclean_dedupes_people_and_drops_empty_titles():
+    facts = {
+        "churches": [],
+        "people": [
+            {"name": "John Doe", "roles": ["Elder", {"title": ""}], "provenance": []},
+            {"name": "John Doe", "roles": [{"title": "Pastor"}], "provenance": []},
+        ],
+    }
+    result = _postclean(facts)
+    assert len(result["people"]) == 1
+    person = result["people"][0]
+    titles = [r["title"] for r in person["roles"]]
+    assert titles == ["Elder", "Pastor"]
 
 
 def test_resolve_canonical_reattaches_provenance():

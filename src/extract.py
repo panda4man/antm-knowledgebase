@@ -156,6 +156,55 @@ def _norm_key(name: str) -> str:
     return " ".join(name.split()).strip().lower()
 
 
+def _dedupe_churches(churches: list[dict]) -> list[dict]:
+    merged: dict[str, dict] = {}
+    for c in churches:
+        key = _norm_key(c.get("name", ""))
+        if not key:
+            continue
+        # null a region that merely repeats the country
+        region, country = c.get("region"), c.get("country")
+        if region and country and region.strip().lower() == country.strip().lower():
+            c = {**c, "region": None}
+        if key not in merged:
+            merged[key] = {**c, "provenance": list(c.get("provenance", []))}
+        else:
+            rec = merged[key]
+            for f in ("city", "region", "country", "status"):
+                if not rec.get(f) and c.get(f):
+                    rec[f] = c[f]
+            rec["provenance"].extend(c.get("provenance", []))
+    return list(merged.values())
+
+
+def _dedupe_people(people: list[dict]) -> list[dict]:
+    merged: dict[str, dict] = {}
+    for p in people:
+        key = _norm_key(p.get("name", ""))
+        if not key:
+            continue
+        titles = [r for r in _coerce_roles(p.get("roles"))
+                  if r.get("title", "").strip()]
+        if key not in merged:
+            merged[key] = {"name": p["name"], "roles": [], "provenance": list(p.get("provenance", []))}
+        rec = merged[key]
+        seen = {r["title"] for r in rec["roles"]}
+        for r in titles:
+            if r["title"] not in seen:
+                rec["roles"].append(r)
+                seen.add(r["title"])
+        rec["provenance"].extend(p.get("provenance", []))
+    return list(merged.values())
+
+
+def _postclean(facts: dict) -> dict:
+    """Deterministic cleanup: null region==country, dedupe by normalized name, drop empty roles."""
+    return {
+        "churches": _dedupe_churches(facts.get("churches", [])),
+        "people": _dedupe_people(facts.get("people", [])),
+    }
+
+
 def _normalize(candidates: list[dict]) -> dict:
     """Merge per-chunk extraction candidates into deduped canonical records."""
     churches: dict[str, dict] = {}
@@ -245,6 +294,8 @@ def main(out: str, collection: str | None, limit: int | None, all_chunks: bool,
         except Exception as e:
             click.echo(f"LLM consolidation pass failed (keeping unresolved facts): {e}",
                        err=True)
+
+    facts = _postclean(facts)
 
     resolution_note = "with LLM consolidation" if resolve else "without LLM consolidation"
     Path(out).parent.mkdir(parents=True, exist_ok=True)
