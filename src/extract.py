@@ -84,3 +84,62 @@ def _normalize(candidates: list[dict]) -> dict:
                 rec["provenance"].append(p["_prov"])
 
     return {"churches": list(churches.values()), "people": list(people.values())}
+
+
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+import click
+
+from src.store import Store
+
+
+def _iter_chunks(collection: str | None):
+    store = Store(collection=collection)
+    offset = None
+    while True:
+        batch, offset = store.client.scroll(
+            collection_name=store.collection,
+            with_payload=["chunk_text", "url"], with_vectors=False,
+            limit=256, offset=offset)
+        for p in batch:
+            payload = p.payload or {}
+            yield payload.get("chunk_text", ""), payload.get("url", "")
+        if offset is None:
+            break
+
+
+@click.command()
+@click.option("--out", default="data/facts/facts.json", help="Output facts JSON path")
+@click.option("--collection", default=None, help="Override QDRANT_COLLECTION")
+@click.option("--limit", type=int, default=None, help="Process only the first N chunks")
+def main(out: str, collection: str | None, limit: int | None) -> None:
+    """Extract structured church/person facts from the corpus into a reviewable JSON."""
+    chunks = list(_iter_chunks(collection))
+    if limit:
+        chunks = chunks[:limit]
+    click.echo(f"extracting from {len(chunks)} chunks with {settings.EXTRACT_MODEL} "
+               f"(concurrency {settings.EXTRACT_CONCURRENCY})...", err=True)
+
+    def work(item):
+        text, url = item
+        if not text.strip():
+            return {"churches": [], "people": []}
+        try:
+            return _extract_chunk(text, url, _chat_json)
+        except httpx.HTTPError as e:
+            click.echo(f"  chunk {url} failed: {e}", err=True)
+            return {"churches": [], "people": []}
+
+    with ThreadPoolExecutor(max_workers=settings.EXTRACT_CONCURRENCY) as pool:
+        candidates = list(pool.map(work, chunks))
+
+    facts = _normalize(candidates)
+    Path(out).parent.mkdir(parents=True, exist_ok=True)
+    Path(out).write_text(json.dumps(facts, indent=2, ensure_ascii=False), encoding="utf-8")
+    click.echo(f"wrote {len(facts['churches'])} churches, {len(facts['people'])} people "
+               f"-> {out}", err=True)
+
+
+if __name__ == "__main__":
+    main()
