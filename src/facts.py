@@ -71,3 +71,34 @@ def load_from_json(conn: sqlite3.Connection, data: dict) -> None:
                 "INSERT INTO role(person_id, church_id, title) VALUES (?,?,?)",
                 (pid, church_id.get(r.get("church")), r["title"]))
     conn.commit()
+
+
+def all_churches(conn: sqlite3.Connection) -> list:
+    return conn.execute(
+        "SELECT name, city, region, country, status FROM church ORDER BY name").fetchall()
+
+
+def church_locations(conn: sqlite3.Connection) -> list[tuple[str, str]]:
+    rows = conn.execute(
+        "SELECT name, city, region, country FROM church ORDER BY name").fetchall()
+    out = []
+    for r in rows:
+        loc = ", ".join(x for x in (r["city"], r["region"], r["country"]) if x)
+        out.append((r["name"], loc))
+    return out
+
+
+def roles_at(conn: sqlite3.Connection, church_name: str) -> list:
+    return conn.execute(
+        "SELECT p.name, r.title FROM role r "
+        "JOIN person p ON p.id = r.person_id "
+        "JOIN church c ON c.id = r.church_id "
+        "WHERE c.name = ? ORDER BY r.title", (church_name,)).fetchall()
+
+
+def all_roles(conn: sqlite3.Connection) -> list:
+    return conn.execute(
+        "SELECT p.name AS person, c.name AS church, r.title FROM role r "
+        "JOIN person p ON p.id = r.person_id "
+        "LEFT JOIN church c ON c.id = r.church_id "
+        "ORDER BY c.name, r.title").fetchall()

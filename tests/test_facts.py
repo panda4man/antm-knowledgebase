@@ -38,3 +38,21 @@ def test_load_from_json_populates_and_is_idempotent():
         "JOIN person p ON p.id=r.person_id JOIN church c ON c.id=r.church_id").fetchone()
     assert role["church"] == "Lakeview Christian Life Church"
     assert role["title"] == "senior apostle"
+
+
+from src.facts import church_locations, roles_at
+
+
+def test_church_locations_lists_all_with_location_string():
+    conn = connect(":memory:")
+    load_from_json(conn, _SAMPLE)
+    locs = dict(church_locations(conn))
+    assert locs["Lakeview Christian Life Church"] == "Bridgeville, Pennsylvania, USA"
+    assert locs["Christian Life Church Kharagpur"] == "Kharagpur, India"
+
+
+def test_roles_at_church():
+    conn = connect(":memory:")
+    load_from_json(conn, _SAMPLE)
+    rows = roles_at(conn, "Lakeview Christian Life Church")
+    assert (rows[0]["name"], rows[0]["title"]) == ("Norman H. James Sr.", "senior apostle")
