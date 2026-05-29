@@ -56,3 +56,20 @@ def test_roles_at_church():
     load_from_json(conn, _SAMPLE)
     rows = roles_at(conn, "Lakeview Christian Life Church")
     assert (rows[0]["name"], rows[0]["title"]) == ("Norman H. James Sr.", "senior apostle")
+
+
+from src.facts import route
+
+
+def test_route_structured_by_keyword():
+    assert route("where were all of the ANTM churches located?") == "structured"
+    assert route("who are the pastors of the churches?") == "structured"
+
+
+def test_route_semantic_default():
+    assert route("what doctrines did they teach about baptism?") == "semantic"
+
+
+def test_route_llm_fallback_when_no_keyword():
+    assert route("tell me about Norman", llm_fallback=lambda q: True) == "structured"
+    assert route("tell me about Norman", llm_fallback=lambda q: False) == "semantic"

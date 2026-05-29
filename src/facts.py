@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import sqlite3
+from collections.abc import Callable
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS church (
@@ -102,3 +103,20 @@ def all_roles(conn: sqlite3.Connection) -> list:
         "JOIN person p ON p.id = r.person_id "
         "LEFT JOIN church c ON c.id = r.church_id "
         "ORDER BY c.name, r.title").fetchall()
+
+
+_STRUCT_KEYWORDS = (
+    "church", "churches", "located", "location", "where are", "where were",
+    "pastor", "elder", "bishop", "apostle", "hierarchy", "directory",
+    "who leads", "who led", "role", "roles", "members", "member churches",
+)
+
+
+def route(question: str, llm_fallback: Callable[[str], bool] | None = None) -> str:
+    """'structured' if the question matches the fact-store domain, else 'semantic'."""
+    q = question.lower()
+    if any(k in q for k in _STRUCT_KEYWORDS):
+        return "structured"
+    if llm_fallback is not None:
+        return "structured" if llm_fallback(question) else "semantic"
+    return "semantic"
