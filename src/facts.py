@@ -252,7 +252,7 @@ def answer_structured(question: str, conn: sqlite3.Connection,
         ev_rows = conn.execute(
             "SELECT p.name AS person, ev.event_type, ev.date, ev.note, c.name AS church "
             "FROM membership_event ev "
-            "JOIN person p ON p.id = ev.person_id "
+            "LEFT JOIN person p ON p.id = ev.person_id "
             "LEFT JOIN church c ON c.id = ev.church_id "
             "ORDER BY ev.date").fetchall()
         church_lines = [

@@ -239,15 +239,15 @@ def test_route_event_keywords():
 
 def test_answer_structured_family_branch():
     conn = connect(":memory:")
-    load_from_json(conn, _SAMPLE_NARRATIVE)   # defined at module level in Task 2
+    load_from_json(conn, _SAMPLE_NARRATIVE)
 
     def fake_chat(messages):
         captured_user.append(messages[-1]["content"])
         return "Norman H. James Sr. has child Norman H. James Jr. [1]."
 
     captured_user = []
-    out = answer_structured("who are the children of Norman James Sr?", conn,
-                            chat_fn=fake_chat)
+    _ = answer_structured("who are the children of Norman James Sr?", conn,
+                          chat_fn=fake_chat)
     assert "Norman H. James Jr." in captured_user[0]
     assert "child" in captured_user[0]
 
@@ -261,7 +261,7 @@ def test_answer_structured_event_branch():
         return "Norman joined Lakeview in 1965 [1]."
 
     captured = []
-    out = answer_structured("when did Norman James join Lakeview?", conn,
-                            chat_fn=fake_chat)
+    _ = answer_structured("when did Norman James join Lakeview?", conn,
+                          chat_fn=fake_chat)
     assert "1965" in captured[0]
     assert "joined" in captured[0].lower()
