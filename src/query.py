@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import re
 import sys
+from concurrent.futures import ThreadPoolExecutor
 
 import click
 import httpx
@@ -12,42 +13,85 @@ from src.embed import EmbedClient
 from src.store import SearchHit, Store
 
 
-SYSTEM_PROMPT = (
-    "You answer questions about Wellspring Church using ONLY the provided context.\n"
-    "Each context block is numbered like [1], [2], etc.\n"
-    "When you make a claim, cite the supporting block(s) inline using the same "
-    "bracketed numbers, e.g. \"...Norman started in Cadiz, OH in 1966 [1][3].\"\n"
-    "If the context does not contain the answer, reply exactly: "
-    '"Not found in source material."\n'
-    "Quote or paraphrase faithfully. Do not infer beyond the text. "
-    "Do not use outside knowledge.\n"
-    "Do NOT include a Sources or References section yourself — the caller will "
-    "append one."
-)
+def retrieve(
+    store: Store,
+    embedder: EmbedClient,
+    question: str,
+    top_k: int,
+    source: str | None = None,
+) -> list[SearchHit]:
+    """Embed, hybrid-search, and (when RERANK_ENABLED) LLM-rerank down to top_k.
+
+    With reranking off this is plain hybrid retrieval. With it on, a wider
+    candidate pool (RERANK_CANDIDATES) is fetched, listwise-reranked, then
+    trimmed back to top_k. Shared by the CLI and web entry points.
+    """
+    qvec = embedder.embed(question)
+    if not settings.RERANK_ENABLED:
+        return store.search(qvec, question, top_k=top_k, source=source)
+
+    from src.rerank import RerankClient
+
+    pool = max(settings.RERANK_CANDIDATES, top_k)
+    hits = store.search(qvec, question, top_k=pool, source=source)
+    with RerankClient() as reranker:
+        hits = reranker.rerank(question, hits)
+    return hits[:top_k]
 
 
 CITE_RE = re.compile(r"\[(\d+)\]")
 
+NOT_FOUND = "Not found in source material."
 
-def _build_user_prompt(question: str, hits: list[SearchHit]) -> str:
-    blocks = []
-    for i, h in enumerate(hits, 1):
-        title = h.title or h.url
-        blocks.append(f"[{i}] {title} — {h.url}\n{h.chunk_text}")
-    context = "\n\n".join(blocks)
-    return f"Question: {question}\n\nContext:\n\n{context}"
+# Synthesis is map -> reduce. Each passage is inspected in ISOLATION (the map step),
+# then the surviving evidence is combined (the reduce step). This is deliberate: a
+# small model reliably extracts a fact from a single passage, but loses a fact buried
+# below noisy OCR distractors in a multi-block prompt (primacy / lost-in-the-middle).
+# Per-chunk extraction is position-independent, so the answer no longer depends on the
+# reranker floating the right chunk to the top.
+
+_MAP_SYSTEM = (
+    "You are checking ONE source passage. It is OCR'd and may be garbled, and may "
+    "include directory or member-list entries. If the passage contains information "
+    "that helps answer the question, output that information concisely (you may quote "
+    "the relevant fragment); treat directory/list entries as facts. If it does not "
+    "help answer the question, output exactly: NONE. Use ONLY the passage — no "
+    "outside knowledge."
+)
+
+_REDUCE_SYSTEM = (
+    "You answer questions about Wellspring Church using ONLY the evidence blocks "
+    "provided. Each block is numbered like [1], [2] and was extracted from a source "
+    "passage. When you make a claim, cite the supporting block(s) inline using the "
+    "same bracketed numbers, e.g. \"...started in Cadiz, OH in 1966 [1][3].\" If the "
+    f'evidence does not answer the question, reply exactly: "{NOT_FOUND}" Do not use '
+    "outside knowledge. Do NOT include a Sources or References section yourself — "
+    "the caller will append one."
+)
 
 
-def _stream_chat(question: str, hits: list[SearchHit]) -> str:
+def _chat_once(messages: list[dict]) -> str:
+    """Single non-streaming chat completion against the Ollama LM."""
     url = settings.OLLAMA_LM_URL.rstrip("/") + "/api/chat"
     payload = {
         "model": settings.LM_MODEL,
-        "messages": [
-            {"role": "system", "content": SYSTEM_PROMPT},
-            {"role": "user", "content": _build_user_prompt(question, hits)},
-        ],
+        "messages": messages,
+        "stream": False,
+        "options": {"temperature": 0},
+    }
+    resp = httpx.post(url, json=payload, timeout=None)
+    resp.raise_for_status()
+    return resp.json().get("message", {}).get("content", "")
+
+
+def _chat_stream(messages: list[dict]) -> str:
+    """Streaming chat completion: writes to stdout and returns the full text."""
+    url = settings.OLLAMA_LM_URL.rstrip("/") + "/api/chat"
+    payload = {
+        "model": settings.LM_MODEL,
+        "messages": messages,
         "stream": True,
-        "options": {"temperature": 0.1},
+        "options": {"temperature": 0},
     }
     answer_parts: list[str] = []
     with httpx.stream("POST", url, json=payload, timeout=None) as resp:
@@ -71,26 +115,61 @@ def _stream_chat(question: str, hits: list[SearchHit]) -> str:
     return "".join(answer_parts)
 
 
-def generate_answer(question: str, hits: list[SearchHit]) -> str:
-    """Non-streaming counterpart to _stream_chat for non-terminal callers (e.g. web).
+def _parse_extraction(text: str) -> str | None:
+    """Map-step output -> the extracted fact, or None when the passage is irrelevant."""
+    text = text.strip()
+    if not text or text.strip(".").upper() == "NONE":
+        return None
+    return text
 
-    Reuses the same prompt and model; returns the full answer string without
-    writing to stdout.
-    """
-    url = settings.OLLAMA_LM_URL.rstrip("/") + "/api/chat"
-    payload = {
-        "model": settings.LM_MODEL,
-        "messages": [
-            {"role": "system", "content": SYSTEM_PROMPT},
-            {"role": "user", "content": _build_user_prompt(question, hits)},
-        ],
-        "stream": False,
-        "options": {"temperature": 0.1},
-    }
-    resp = httpx.post(url, json=payload, timeout=None)
-    resp.raise_for_status()
-    data = resp.json()
-    return data.get("message", {}).get("content", "")
+
+def _map_extract(question: str, hits: list[SearchHit]) -> list[tuple[int, str]]:
+    """Inspect each passage in isolation; keep (1-based index, extracted fact) pairs.
+
+    Runs the per-chunk calls in parallel; ThreadPoolExecutor.map preserves order, so
+    the returned evidence keeps original hit order (and thus citation indices)."""
+    items = list(enumerate(hits, 1))
+
+    def work(item: tuple[int, SearchHit]) -> tuple[int, str] | None:
+        idx, h = item
+        messages = [
+            {"role": "system", "content": _MAP_SYSTEM},
+            {"role": "user", "content": f"Question: {question}\n\nPassage [{idx}]:\n{h.chunk_text}"},
+        ]
+        info = _parse_extraction(_chat_once(messages))
+        return (idx, info) if info else None
+
+    if not items:
+        return []
+    with ThreadPoolExecutor(max_workers=min(8, len(items))) as pool:
+        results = list(pool.map(work, items))
+    return [r for r in results if r is not None]
+
+
+def _reduce_messages(question: str, extractions: list[tuple[int, str]]) -> list[dict]:
+    evidence = "\n\n".join(f"[{i}] {info}" for i, info in extractions)
+    return [
+        {"role": "system", "content": _REDUCE_SYSTEM},
+        {"role": "user", "content": f"Question: {question}\n\nEvidence:\n\n{evidence}"},
+    ]
+
+
+def generate_answer(question: str, hits: list[SearchHit]) -> str:
+    """Map-reduce synthesis for non-terminal callers (e.g. web). No stdout."""
+    extractions = _map_extract(question, hits)
+    if not extractions:
+        return NOT_FOUND
+    return _chat_once(_reduce_messages(question, extractions))
+
+
+def _stream_answer(question: str, hits: list[SearchHit]) -> str:
+    """Map-reduce synthesis for the CLI: streams the reduce step to stdout."""
+    extractions = _map_extract(question, hits)
+    if not extractions:
+        sys.stdout.write(NOT_FOUND + "\n")
+        sys.stdout.flush()
+        return NOT_FOUND
+    return _chat_stream(_reduce_messages(question, extractions))
 
 
 def _osc8(url: str, text: str) -> str:
@@ -162,9 +241,7 @@ def main(
     store = Store()
 
     with EmbedClient() as embedder:
-        qvec = embedder.embed(q)
-
-    hits = store.search(qvec, q, top_k=k, source=source)
+        hits = retrieve(store, embedder, q, top_k=k, source=source)
     if not hits:
         click.echo("Not found in source material.")
         click.echo("\nReferences:\n  (none)")
@@ -176,7 +253,7 @@ def main(
             click.echo(f"[{i}] score={h.score:.3f} {h.url}", err=True)
         click.echo("=== answer ===", err=True)
 
-    answer = _stream_chat(q, hits)
+    answer = _stream_answer(q, hits)
 
     cited = _cited_indices(answer, len(hits))
     indices = (

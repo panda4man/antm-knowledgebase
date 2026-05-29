@@ -164,6 +164,59 @@ def _format_report(results: dict, k_values: Sequence[int]) -> str:
     return "\n".join(lines)
 
 
+def _rank_value(rank: int | None) -> float:
+    """First-relevant rank as a comparable number; missing -> infinity (worst)."""
+    return float(rank) if rank else float("inf")
+
+
+def _format_comparison(current: dict, baseline: dict, k_values: Sequence[int]) -> str:
+    """Signed metric deltas (current - baseline) plus per-query rank movement.
+
+    Per-query rows are joined on question text; a lower first_relevant_rank is
+    better, so improved means the relevant hit moved up (or appeared)."""
+    cur, base = current["aggregate"], baseline["aggregate"]
+
+    def delta(metric: str, k: int) -> float:
+        # A baseline reloaded from JSON has string k-keys; current has ints.
+        b = base[metric]
+        return cur[metric][k] - (b.get(k) if k in b else b[str(k)])
+
+    lines = [
+        "",
+        "Comparison (current - baseline)",
+        f"ΔMRR:    {cur['mrr'] - base['mrr']:+.3f}",
+        "",
+    ]
+    header = "k     " + "  ".join(f"R@{k:<5}" for k in k_values)
+    lines.append("ΔRecall@k")
+    lines.append(header)
+    lines.append("      " + "  ".join(f"{delta('recall', k):+.3f}" for k in k_values))
+    lines.append("")
+    lines.append("ΔHit@k")
+    lines.append(header)
+    lines.append("      " + "  ".join(f"{delta('hit', k):+.3f}" for k in k_values))
+
+    base_rank = {r["question"]: r["first_relevant_rank"] for r in baseline["per_query"]}
+    improved = regressed = unchanged = 0
+    for r in current["per_query"]:
+        if r["question"] not in base_rank:
+            continue
+        c = _rank_value(r["first_relevant_rank"])
+        b = _rank_value(base_rank[r["question"]])
+        if c < b:
+            improved += 1
+        elif c > b:
+            regressed += 1
+        else:
+            unchanged += 1
+    lines.append("")
+    lines.append(
+        f"first-relevant rank: {improved} improved, {regressed} regressed, "
+        f"{unchanged} unchanged"
+    )
+    return "\n".join(lines)
+
+
 @click.command()
 @click.option("--gold", "gold_path", default="data/eval/gold.jsonl",
               help="Path to gold JSONL set")
@@ -177,6 +230,12 @@ def _format_report(results: dict, k_values: Sequence[int]) -> str:
 @click.option("--embed-url", default=None, help="Override OLLAMA_EMBED_URL")
 @click.option("--collection", default=None,
               help="Override QDRANT_COLLECTION (e.g. an alternate-embedding collection)")
+@click.option("--rerank", is_flag=True,
+              help="Apply the LLM listwise reranker over retrieved candidates")
+@click.option("--rerank-model", default=None,
+              help="Override RERANK_MODEL (defaults to LM_MODEL)")
+@click.option("--compare", "compare_path", default=None,
+              help="Baseline JSON to diff this run against (prints metric deltas)")
 @click.option("--json", "as_json", is_flag=True, help="Emit JSON instead of a table")
 @click.option("--verbose", is_flag=True, help="Print per-query rows (table mode)")
 def main(
@@ -187,6 +246,9 @@ def main(
     embed_model: str | None,
     embed_url: str | None,
     collection: str | None,
+    rerank: bool,
+    rerank_model: str | None,
+    compare_path: str | None,
     as_json: bool,
     verbose: bool,
 ) -> None:
@@ -197,12 +259,19 @@ def main(
         click.echo(f"no gold records in {gold_path}", err=True)
         sys.exit(1)
 
+    rerank_fn = None
+    if rerank:
+        # Imported lazily so non-rerank runs don't construct the client.
+        from src.rerank import RerankClient
+        rerank_fn = RerankClient(model=rerank_model).rerank
+
     search_fn = build_search_fn(
         top_k=top_k,
         source=source,
         embed_model=embed_model,
         embed_url=embed_url,
         collection=collection,
+        rerank_fn=rerank_fn,
     )
     results = evaluate(records, search_fn, ks)
     results["config"] = {
@@ -212,6 +281,9 @@ def main(
         "source": source,
         "embed_model": embed_model or settings.EMBED_MODEL,
         "collection": collection or settings.QDRANT_COLLECTION,
+        "rerank": rerank,
+        "rerank_model": (rerank_model or settings.RERANK_MODEL or settings.LM_MODEL)
+        if rerank else None,
     }
 
     if as_json:
@@ -226,6 +298,10 @@ def main(
             )
         click.echo("")
     click.echo(_format_report(results, ks))
+
+    if compare_path:
+        baseline = json.loads(Path(compare_path).read_text(encoding="utf-8"))
+        click.echo(_format_comparison(results, baseline, ks))
 
 
 if __name__ == "__main__":

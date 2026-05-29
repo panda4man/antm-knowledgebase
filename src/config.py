@@ -12,6 +12,9 @@ class Settings(BaseSettings):
     OLLAMA_EMBED_URL: str = "http://192.168.50.46:11435"
     EMBED_MODEL: str = "nomic-embed-text"
     LM_MODEL: str = "qwen2.5:7b"
+    RERANK_MODEL: str = ""  # falls back to LM_MODEL when empty
+    RERANK_ENABLED: bool = False  # opt-in: LLM-rerank live CLI/web queries
+    RERANK_CANDIDATES: int = 20  # candidate pool to rerank down to TOP_K
 
     QDRANT_URL: str = "http://localhost:6333"
     QDRANT_COLLECTION: str = "wellspring"

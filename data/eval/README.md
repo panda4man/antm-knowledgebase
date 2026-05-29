@@ -23,6 +23,23 @@ python -m src.eval --gold data/eval/gold.jsonl --top-k 20 --json     # diffable
 python -m src.eval --gold data/eval/gold.jsonl --verbose             # per-query
 ```
 
+## Scoring the LLM reranker against baseline
+
+The `--rerank` flag applies a listwise LLM reranker (`src/rerank.py`) over the
+retrieved candidate pool before metrics are computed. Reranking is eval-only —
+the live CLI/web path is unchanged until the lift is confirmed.
+
+```bash
+python -m src.eval --json > runs/baseline.json          # baseline (no reranker)
+python -m src.eval --rerank --compare runs/baseline.json # rerank + signed deltas
+python -m src.eval --rerank --verbose                    # per-query rank movement
+```
+
+`--compare PATH` loads a saved baseline JSON and prints ΔMRR / ΔRecall@k /
+ΔHit@k plus an improved/regressed/unchanged tally of first-relevant ranks.
+Override the reranker model with `--rerank-model` (defaults to `RERANK_MODEL`,
+then `LM_MODEL`).
+
 ## Labeling workflow
 
 Inspect candidate URLs/chunks for a question, then add the record:

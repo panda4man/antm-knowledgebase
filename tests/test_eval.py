@@ -2,6 +2,7 @@ import json
 
 from src.eval import (
     GoldRecord,
+    _format_comparison,
     evaluate,
     hit_at_k,
     hit_is_relevant,
@@ -133,3 +134,48 @@ def test_load_gold_parses_jsonl(tmp_path):
     assert recs[0].relevant_urls == {"a", "b"}
     assert recs[1].relevant_substrings == ["x"]
     assert recs[1].note == "hi"
+
+
+# --- _format_comparison ---
+
+def _results(mrr_val, recall1, hit1, per_query):
+    return {
+        "aggregate": {"mrr": mrr_val, "recall": {1: recall1}, "hit": {1: hit1}},
+        "per_query": per_query,
+    }
+
+
+def test_format_comparison_signed_deltas_and_rank_changes():
+    current = _results(
+        0.80, 0.50, 0.50,
+        [
+            {"question": "q1", "first_relevant_rank": 1},  # was 3 -> improved
+            {"question": "q2", "first_relevant_rank": 2},  # was 2 -> unchanged
+            {"question": "q3", "first_relevant_rank": 2},  # was None -> improved
+            {"question": "q4", "first_relevant_rank": 4},  # was 1 -> regressed
+        ],
+    )
+    baseline = _results(
+        0.70, 0.25, 0.50,
+        [
+            {"question": "q1", "first_relevant_rank": 3},
+            {"question": "q2", "first_relevant_rank": 2},
+            {"question": "q3", "first_relevant_rank": None},
+            {"question": "q4", "first_relevant_rank": 1},
+        ],
+    )
+    out = _format_comparison(current, baseline, [1])
+    assert "+0.100" in out          # ΔMRR
+    assert "+0.250" in out          # ΔR@1
+    assert "2 improved" in out
+    assert "1 regressed" in out
+    assert "1 unchanged" in out
+
+
+def test_format_comparison_handles_json_string_keys():
+    # A baseline loaded from JSON has string k-keys; current has int keys.
+    current = _results(0.80, 0.50, 0.50, [])
+    baseline = json.loads(json.dumps(_results(0.70, 0.25, 0.50, [])))
+    out = _format_comparison(current, baseline, [1])
+    assert "+0.100" in out
+    assert "+0.250" in out
