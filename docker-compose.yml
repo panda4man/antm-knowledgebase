@@ -38,6 +38,7 @@ services:
     volumes:
       - ./data/site:/app/data/site
       - ./data/newsletters_text:/app/data/newsletters_text
+      - ./data/facts:/app/data/facts
       - ./src:/app/src:ro
       - ./web:/app/web:ro
     ports:

@@ -115,6 +115,7 @@ _STRUCT_KEYWORDS = (
     "church", "churches", "located", "location", "where are", "where were",
     "pastor", "elder", "bishop", "apostle", "hierarchy", "directory",
     "who leads", "who led", "role", "roles", "members", "member churches",
+    "leader", "leaders", "officer", "officers", "who ran",
 )
 
 
@@ -131,7 +132,8 @@ def route(question: str, llm_fallback: Callable[[str], bool] | None = None) -> s
 NOT_FOUND = "Not found in source material."
 
 _ROLE_KEYWORDS = ("pastor", "elder", "bishop", "apostle", "hierarchy",
-                  "role", "roles", "who leads", "who led")
+                  "role", "roles", "who leads", "who led",
+                  "leader", "leaders", "officer", "officers", "who ran")
 
 _STRUCT_ANSWER_SYSTEM = (
     "You answer using ONLY the facts listed below, which were extracted from the "

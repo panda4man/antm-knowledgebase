@@ -19,7 +19,7 @@ class Settings(BaseSettings):
     EXTRACT_URL: str = ""             # falls back to OLLAMA_LM_URL
     EXTRACT_CONCURRENCY: int = 3      # bounded so the single-GPU box is not overloaded
     ROUTER_ENABLED: bool = True       # route structured queries to the fact store
-    FACTS_DB: str = "data/facts.db"   # SQLite fact store path
+    FACTS_DB: str = "data/facts/facts.db"  # SQLite fact store path
 
     QDRANT_URL: str = "http://localhost:6333"
     QDRANT_COLLECTION: str = "wellspring"
