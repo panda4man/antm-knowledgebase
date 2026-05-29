@@ -37,3 +37,37 @@ def connect(path: str = ":memory:") -> sqlite3.Connection:
 def init_schema(conn: sqlite3.Connection) -> None:
     conn.executescript(_SCHEMA)
     conn.commit()
+
+
+def load_from_json(conn: sqlite3.Connection, data: dict) -> None:
+    """Full rebuild from a facts dict. Idempotent: wipes tables, then inserts."""
+    init_schema(conn)
+    for table in ("provenance", "role", "person", "church"):
+        conn.execute(f"DELETE FROM {table}")
+
+    def _prov(entity_type: str, entity_id: int, items: list) -> None:
+        for p in items or []:
+            conn.execute(
+                "INSERT INTO provenance(entity_type, entity_id, url, excerpt) "
+                "VALUES (?,?,?,?)",
+                (entity_type, entity_id, p.get("url"), p.get("excerpt")))
+
+    church_id: dict[str, int] = {}
+    for c in data.get("churches", []):
+        cur = conn.execute(
+            "INSERT INTO church(name, city, region, country, status, opened, closed) "
+            "VALUES (?,?,?,?,?,?,?)",
+            (c["name"], c.get("city"), c.get("region"), c.get("country"),
+             c.get("status"), c.get("opened"), c.get("closed")))
+        church_id[c["name"]] = cur.lastrowid
+        _prov("church", cur.lastrowid, c.get("provenance"))
+
+    for person in data.get("people", []):
+        cur = conn.execute("INSERT INTO person(name) VALUES (?)", (person["name"],))
+        pid = cur.lastrowid
+        _prov("person", pid, person.get("provenance"))
+        for r in person.get("roles", []):
+            conn.execute(
+                "INSERT INTO role(person_id, church_id, title) VALUES (?,?,?)",
+                (pid, church_id.get(r.get("church")), r["title"]))
+    conn.commit()
