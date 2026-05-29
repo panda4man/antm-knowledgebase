@@ -1,4 +1,4 @@
-from src.extract import _normalize, _extract_chunk
+from src.extract import _normalize, _extract_chunk, _is_directory_chunk
 
 
 def test_normalize_drops_junk_and_placeholders():
@@ -62,3 +62,12 @@ def test_extract_chunk_parses_json_and_attaches_provenance():
     assert out["churches"][0]["_prov"]["url"] == "newsletter://spring-2004"
     assert out["people"][0]["_prov"]["url"] == "newsletter://spring-2004"
     assert out["churches"][0]["name"] == "Franklin Christian Life Church"
+
+
+def test_is_directory_chunk():
+    assert _is_directory_chunk(
+        "Current Member Churches Include: Lakeview Christian Life Church, Bridgeville, PA"
+    ) is True
+    assert _is_directory_chunk(
+        "a narrative paragraph about a visit to a local congregation"
+    ) is False

@@ -11,17 +11,24 @@ from src.config import settings
 from src.store import Store
 
 _EXTRACT_SYSTEM = (
-    "You extract ANTM (Association of New Testament Ministries) church facts from ONE "
-    "OCR'd newsletter passage. Return JSON with keys \"churches\" and \"people\". "
-    "Only include actual churches/congregations — NOT schools, academies, ministries, "
-    "or the ANTM organization itself. For each church: name (as written), city, region "
-    "(state or province), country. Use null for any field the passage does not state; "
-    "do NOT repeat the country as the region. status is 'open' or 'closed' only if "
-    "explicitly stated, else null. For each person: name and roles (a list of "
-    "{church, title} where title is pastor / senior pastor / elder / bishop / apostle / "
-    "etc.). Use ONLY the passage. If a passage has none, return "
+    "This is an ANTM (Association of New Testament Ministries) newsletter footer "
+    "containing a member-church directory and an officer roster. Return JSON with "
+    "keys \"churches\" and \"people\".\n"
+    "churches: every church in the 'Current Member Churches Include' list, with name "
+    "(as written), city, region (state or province), country. Use null for any field "
+    "not present. Do NOT repeat the country as the region.\n"
+    "people: every person in the 'ANTM Ministries' officer roster, with name and "
+    "roles = a list of {title} where title is their stated office (e.g. Senior "
+    "Apostle, Apostle, Executive Secretary, Treasurer, Prophet, Bishop, Elder). These "
+    "are organization-level roles — do NOT attach a church to them.\n"
+    "Use ONLY the passage. If it is not a directory footer, return "
     "{\"churches\": [], \"people\": []}."
 )
+
+
+def _is_directory_chunk(text: str) -> bool:
+    """True for the member-church directory footer (which also holds the officer roster)."""
+    return "current member churches" in text.lower()
 
 _PLACEHOLDERS: frozenset[str] = frozenset({
     "not specified", "unknown", "n/a", "none", "not stated",
@@ -133,9 +140,14 @@ def _iter_chunks(collection: str | None):
 @click.option("--out", default="data/facts/facts.json", help="Output facts JSON path")
 @click.option("--collection", default=None, help="Override QDRANT_COLLECTION")
 @click.option("--limit", type=int, default=None, help="Process only the first N chunks")
-def main(out: str, collection: str | None, limit: int | None) -> None:
+@click.option("--all-chunks/--directory-only", default=False,
+              help="Process all chunks (default: only member-church directory footers)")
+def main(out: str, collection: str | None, limit: int | None, all_chunks: bool) -> None:
     """Extract structured church/person facts from the corpus into a reviewable JSON."""
     chunks = list(_iter_chunks(collection))
+    if not all_chunks:
+        chunks = [(t, u) for (t, u) in chunks if _is_directory_chunk(t)]
+        click.echo(f"{len(chunks)} directory chunks matched.", err=True)
     if limit is not None:
         chunks = chunks[:limit]
     click.echo(f"extracting from {len(chunks)} chunks with {settings.EXTRACT_MODEL} "
