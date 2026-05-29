@@ -8,14 +8,21 @@ def _store_with_fake_client():
     store = Store.__new__(Store)  # bypass __init__ (no Qdrant connection)
     store.collection = "test"
     store.client = MagicMock()
+    store._idf = {}  # pre-seed IDF cache so search() skips the Qdrant scroll
     return store
 
 
 def _search_filter(store, source):
-    """Run search with no real hits and return the query_filter passed to Qdrant."""
+    """Run search with no real hits and return the filter applied to the prefetch.
+
+    Hybrid retrieval applies the source filter inside each Prefetch (dense +
+    optional sparse), not as a top-level query_filter. With an empty IDF cache
+    the query has no usable lexical terms, so only the dense prefetch is built.
+    """
     store.client.query_points.return_value = SimpleNamespace(points=[])
-    store.search([0.1, 0.2], top_k=3, source=source)
-    return store.client.query_points.call_args.kwargs.get("query_filter")
+    store.search([0.1, 0.2], "loyalty covenant question", top_k=3, source=source)
+    prefetch = store.client.query_points.call_args.kwargs["prefetch"]
+    return prefetch[0].filter
 
 
 def test_search_without_source_has_no_filter():
