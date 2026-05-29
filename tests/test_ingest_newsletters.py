@@ -71,3 +71,32 @@ def test_empty_text_tree_returns_zero_counts(tmp_path):
     store = FakeStore()
     counts = ingest_text_tree(tmp_path, store, FakeEmbedder(), size=500, overlap=50)
     assert counts == {"new": 0, "skipped": 0, "pages": 0, "chunks": 0}
+
+
+def test_empty_page_is_skipped_without_inflating_counts(tmp_path):
+    # Middle page is blank/whitespace — it must not be counted or upserted.
+    _write_issue(tmp_path, "summer-2018", ["Real first page.", "   \n  ", "Real third page."])
+    store = FakeStore()
+
+    counts = ingest_text_tree(tmp_path, store, FakeEmbedder(), size=500, overlap=50)
+
+    assert counts["pages"] == 2
+    assert counts["new"] == 2
+    # Only the two non-empty pages produced points.
+    assert sorted(u["title"] for u in store.upserts) == [
+        "Sword and Trowel — Summer 2018, p.1",
+        "Sword and Trowel — Summer 2018, p.3",
+    ]
+
+
+def test_pages_processed_in_numeric_not_lexical_order(tmp_path):
+    # 12 pages: lexical order would put page-10/11/12 before page-2.
+    pages = [f"Body text for page {i}." for i in range(1, 13)]
+    _write_issue(tmp_path, "winter-2005", pages)
+    store = FakeStore()
+
+    ingest_text_tree(tmp_path, store, FakeEmbedder(), size=500, overlap=50)
+
+    # upserts are appended in processing order; titles must ascend numerically.
+    seen_pages = [int(u["title"].rsplit("p.", 1)[1]) for u in store.upserts]
+    assert seen_pages == list(range(1, 13))
