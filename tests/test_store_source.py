@@ -1,3 +1,4 @@
+from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 from src.store import Store
@@ -8,6 +9,42 @@ def _store_with_fake_client():
     store.collection = "test"
     store.client = MagicMock()
     return store
+
+
+def _search_filter(store, source):
+    """Run search with no real hits and return the query_filter passed to Qdrant."""
+    store.client.query_points.return_value = SimpleNamespace(points=[])
+    store.search([0.1, 0.2], top_k=3, source=source)
+    return store.client.query_points.call_args.kwargs.get("query_filter")
+
+
+def test_search_without_source_has_no_filter():
+    store = _store_with_fake_client()
+    assert _search_filter(store, None) is None
+
+
+def test_search_newsletter_source_filters_exact_match():
+    store = _store_with_fake_client()
+    qf = _search_filter(store, "newsletter")
+    assert qf is not None
+    assert qf.must is not None and len(qf.must) == 1
+    cond = qf.must[0]
+    assert cond.key == "source"
+    assert cond.match.value == "newsletter"
+
+
+def test_search_site_source_also_matches_legacy_missing_field():
+    # Site points ingested before the `source` field existed have no source key;
+    # a "site" filter must still include them (match value OR is_empty).
+    store = _store_with_fake_client()
+    qf = _search_filter(store, "site")
+    assert qf is not None
+    assert qf.should is not None and len(qf.should) == 2
+    match_conds = [c for c in qf.should if getattr(c, "match", None) is not None]
+    empty_conds = [c for c in qf.should if getattr(c, "is_empty", None) is not None]
+    assert len(match_conds) == 1 and match_conds[0].key == "source"
+    assert match_conds[0].match.value == "site"
+    assert len(empty_conds) == 1 and empty_conds[0].is_empty.key == "source"
 
 
 def test_upsert_defaults_source_to_site():

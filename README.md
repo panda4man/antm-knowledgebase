@@ -56,7 +56,15 @@ docker compose run --rm app python -m src.ingest_newsletters
 
 # 3. Query as usual — answers now cite newsletter issues + pages
 docker compose run --rm app python -m src.query "What did the Winter 2013 issue say?"
+
+# Restrict retrieval to one source when the question targets it (avoids the
+# larger site corpus crowding out newsletter chunks):
+docker compose run --rm app python -m src.query --source newsletter \
+  "Summarize the Winter 2013 newsletter."
 ```
+
+`--source` accepts `site` or `newsletter` (default: search both). A `site`
+filter also matches points ingested before the `source` field existed.
 
 Re-run safely: OCR skips pages already cached (use `--force` to redo), and
 ingest skips chunks whose text is unchanged.

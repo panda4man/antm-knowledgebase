@@ -41,7 +41,7 @@ class Store:
                 distance=qm.Distance.COSINE,
             ),
         )
-        for field in ("url", "content_hash"):
+        for field in ("url", "content_hash", "source"):
             self.client.create_payload_index(
                 collection_name=self.collection,
                 field_name=field,
@@ -86,12 +86,32 @@ class Store:
         )
         self.client.upsert(collection_name=self.collection, points=[point])
 
-    def search(self, vector: list[float], top_k: int) -> list[SearchHit]:
+    @staticmethod
+    def _source_filter(source: str | None) -> qm.Filter | None:
+        if source is None:
+            return None
+        if source == "site":
+            # Site points ingested before the `source` field existed have no
+            # source key; treat a missing source as "site" so they still match.
+            return qm.Filter(
+                should=[
+                    qm.FieldCondition(key="source", match=qm.MatchValue(value="site")),
+                    qm.IsEmptyCondition(is_empty=qm.PayloadField(key="source")),
+                ]
+            )
+        return qm.Filter(
+            must=[qm.FieldCondition(key="source", match=qm.MatchValue(value=source))]
+        )
+
+    def search(
+        self, vector: list[float], top_k: int, source: str | None = None
+    ) -> list[SearchHit]:
         res = self.client.query_points(
             collection_name=self.collection,
             query=vector,
             limit=top_k,
             with_payload=True,
+            query_filter=self._source_filter(source),
         )
         hits: list[SearchHit] = []
         for p in res.points:

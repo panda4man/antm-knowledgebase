@@ -115,6 +115,12 @@ def _cited_indices(answer: str, total: int) -> list[int]:
     help="Disable OSC 8 terminal hyperlinks (use plain URLs)",
 )
 @click.option("--show-context", is_flag=True, help="Print retrieved chunks before the answer")
+@click.option(
+    "--source",
+    type=click.Choice(["site", "newsletter"]),
+    default=None,
+    help="Restrict retrieval to one source (default: search all)",
+)
 def main(
     question: tuple[str, ...],
     top_k: int | None,
@@ -122,6 +128,7 @@ def main(
     all_sources: bool,
     no_hyperlinks: bool,
     show_context: bool,
+    source: str | None,
 ) -> None:
     """Ask a natural-language question against the wellspring knowledge base."""
     q = " ".join(question).strip()
@@ -135,7 +142,7 @@ def main(
     with EmbedClient() as embedder:
         qvec = embedder.embed(q)
 
-    hits = store.search(qvec, top_k=k)
+    hits = store.search(qvec, top_k=k, source=source)
     if not hits:
         click.echo("Not found in source material.")
         click.echo("\nReferences:\n  (none)")
