@@ -1,4 +1,4 @@
-from src.facts import connect, init_schema
+from src.facts import connect, init_schema, _merge_facts
 
 
 def test_init_schema_creates_tables():
@@ -197,3 +197,30 @@ def test_church_dates_returns_dated_churches():
     assert len(dates) == 1
     assert dates[0]["name"] == "Lakeview Christian Life Church"
     assert dates[0]["opened"] == "1973"
+
+
+def test_merge_facts_unions_family_and_events():
+    base = {
+        "churches": [{"name": "Lakeview Christian Life Church", "city": "Bridgeville",
+                      "country": "USA", "provenance": []}],
+        "people": [{"name": "Norman H. James Sr.", "roles": [{"title": "Senior Apostle"}],
+                    "family": [], "events": [], "provenance": []}],
+    }
+    overlay = {
+        "churches": [{"name": "Lakeview Christian Life Church", "opened": "1973",
+                      "provenance": [{"url": "newsletter://spring-2000"}]}],
+        "people": [{"name": "Norman H. James Sr.", "roles": [],
+                    "family": [{"relation": "child", "person": "Norman H. James Jr."}],
+                    "events": [{"type": "joined", "church": "Lakeview Christian Life Church",
+                                "date": "1965"}],
+                    "provenance": []}],
+    }
+    merged = _merge_facts(base, overlay)
+    ch = next(c for c in merged["churches"]
+              if c["name"] == "Lakeview Christian Life Church")
+    assert ch["city"] == "Bridgeville"      # base field preserved
+    assert ch["opened"] == "1973"           # overlay field merged in
+    p = next(p for p in merged["people"] if p["name"] == "Norman H. James Sr.")
+    assert {"relation": "child", "person": "Norman H. James Jr."} in p["family"]
+    assert any(e["type"] == "joined" for e in p["events"])
+    assert {"title": "Senior Apostle"} in p["roles"]   # original role preserved
