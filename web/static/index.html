@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Wellspring Knowledge Base</title>
+  <link rel="stylesheet" href="/static/style.css" />
+</head>
+<body>
+  <main class="wrap">
+    <header class="masthead">
+      <h1>Wellspring Knowledge Base</h1>
+      <p class="tagline">Ask a question. Answers are grounded in the source material.</p>
+    </header>
+
+    <form id="search-form" class="search" autocomplete="off">
+      <input
+        id="search-input"
+        type="text"
+        name="question"
+        placeholder="Ask anything…"
+        aria-label="Search question"
+      />
+      <button id="search-button" type="submit" aria-label="Search">Ask</button>
+    </form>
+
+    <!-- Line-art book-flip loader -->
+    <div id="loader" class="loader" hidden aria-live="polite" aria-label="Searching">
+      <svg class="book" viewBox="0 0 240 160" aria-hidden="true">
+        <!-- covers / page stacks -->
+        <path class="ink" d="M120 30 C 90 14, 40 14, 14 28 L 14 132 C 40 118, 90 118, 120 134 Z" />
+        <path class="ink" d="M120 30 C 150 14, 200 14, 226 28 L 226 132 C 200 118, 150 118, 120 134 Z" />
+        <!-- spine -->
+        <line class="ink" x1="120" y1="30" x2="120" y2="134" />
+        <!-- static page lines (left) -->
+        <g class="ink thin">
+          <line x1="36" y1="46" x2="104" y2="40" />
+          <line x1="36" y1="60" x2="104" y2="54" />
+          <line x1="36" y1="74" x2="104" y2="68" />
+          <line x1="36" y1="88" x2="104" y2="82" />
+        </g>
+        <!-- static page lines (right) -->
+        <g class="ink thin">
+          <line x1="136" y1="40" x2="204" y2="46" />
+          <line x1="136" y1="54" x2="204" y2="60" />
+          <line x1="136" y1="68" x2="204" y2="74" />
+          <line x1="136" y1="82" x2="204" y2="88" />
+        </g>
+        <!-- the flipping page (rotates about the spine) -->
+        <g class="flip-page">
+          <path class="ink page-fill" d="M120 32 C 150 18, 196 18, 218 30 L 218 128 C 196 116, 150 116, 120 130 Z" />
+          <g class="ink thin">
+            <line x1="134" y1="44" x2="200" y2="50" />
+            <line x1="134" y1="58" x2="200" y2="64" />
+            <line x1="134" y1="72" x2="200" y2="78" />
+          </g>
+        </g>
+      </svg>
+      <p class="loader-caption">Turning the pages…</p>
+    </div>
+
+    <section id="result" class="result" hidden>
+      <div id="answer" class="answer"></div>
+      <div id="sources" class="sources"></div>
+    </section>
+
+    <p id="error" class="error" hidden></p>
+  </main>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

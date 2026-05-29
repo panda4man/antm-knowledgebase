@@ -12,6 +12,7 @@ WORKDIR /app
 
 COPY pyproject.toml ./
 COPY src ./src
+COPY web ./web
 
 RUN pip install --upgrade pip && pip install -e .
 

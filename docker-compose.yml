@@ -27,3 +27,22 @@ services:
       - cli
     tty: true
     stdin_open: true
+
+  web:
+    build: .
+    image: antm-knowledgebase-app
+    container_name: antm-web
+    env_file: .env
+    environment:
+      QDRANT_URL: http://qdrant:6333
+    volumes:
+      - ./data/site:/app/data/site
+      - ./data/newsletters_text:/app/data/newsletters_text
+      - ./src:/app/src:ro
+      - ./web:/app/web:ro
+    ports:
+      - "8000:8000"
+    depends_on:
+      - qdrant
+    command: uvicorn src.web:app --host 0.0.0.0 --port 8000
+    restart: unless-stopped

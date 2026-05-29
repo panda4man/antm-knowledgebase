@@ -10,7 +10,8 @@ questions with grounded, cited answers.
 - **Embed:** `nomic-embed-text` on Ollama (`192.168.50.46:11435`)
 - **LLM:** `qwen2.5:7b` on Ollama (`192.168.50.46:11434`)
 - **Vector DB:** Qdrant in local Docker (`localhost:6333`)
-- **Interface:** Python CLI (`src.ingest`, `src.query`)
+- **Retrieval:** hybrid — dense (Ollama) + BM25 sparse, fused with Reciprocal Rank Fusion
+- **Interface:** Python CLI (`src.ingest`, `src.query`) + web search UI (`src.web`, FastAPI)
 
 ## Quickstart
 
@@ -31,6 +32,24 @@ docker compose run --rm app python -m src.ingest
 # 5. Ask questions
 docker compose run --rm app python -m src.query "When was Wellspring Church founded?"
 ```
+
+## Web UI
+
+A minimal natural-language search page (single search bar, line-art book-flip
+loader, answer + cited source links). Reuses the same retrieval + answer pipeline
+as the CLI.
+
+```bash
+# Build (picks up fastapi/uvicorn) and start the web service
+docker compose build web
+docker compose up web
+
+# Open the UI
+open http://localhost:8000
+```
+
+Searches all sources. The first build after adding the UI is required so the
+image installs `fastapi`/`uvicorn`.
 
 ## Re-ingest
 
@@ -77,11 +96,15 @@ scripts/ocr_newsletters.py  newsletter PDF -> per-page text (host, Apple Vision)
 scripts/vision_ocr.swift    Apple Vision OCR helper (compiled on first use)
 src/config.py               env-driven settings
 src/parse.py                HTML → clean text
+src/clean.py                OCR text normalization (de-hyphenate, collapse whitespace)
 src/chunk.py                text → overlapping chunks
 src/embed.py                Ollama embeddings client
-src/store.py                Qdrant client
+src/sparse.py               BM25 sparse vectors for hybrid retrieval
+src/store.py                Qdrant client (hybrid dense + sparse search)
 src/newsletter.py           newsletter filename → issue identity
 src/ingest.py               site ingest CLI
 src/ingest_newsletters.py   newsletter ingest CLI
 src/query.py                query CLI
+src/web.py                  FastAPI web search UI
+web/static/                 single-page UI (index.html, style.css, app.js)
 ```

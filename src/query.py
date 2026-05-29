@@ -71,6 +71,28 @@ def _stream_chat(question: str, hits: list[SearchHit]) -> str:
     return "".join(answer_parts)
 
 
+def generate_answer(question: str, hits: list[SearchHit]) -> str:
+    """Non-streaming counterpart to _stream_chat for non-terminal callers (e.g. web).
+
+    Reuses the same prompt and model; returns the full answer string without
+    writing to stdout.
+    """
+    url = settings.OLLAMA_LM_URL.rstrip("/") + "/api/chat"
+    payload = {
+        "model": settings.LM_MODEL,
+        "messages": [
+            {"role": "system", "content": SYSTEM_PROMPT},
+            {"role": "user", "content": _build_user_prompt(question, hits)},
+        ],
+        "stream": False,
+        "options": {"temperature": 0.1},
+    }
+    resp = httpx.post(url, json=payload, timeout=None)
+    resp.raise_for_status()
+    data = resp.json()
+    return data.get("message", {}).get("content", "")
+
+
 def _osc8(url: str, text: str) -> str:
     """Wrap text in an OSC 8 terminal hyperlink (iTerm2, wezterm, modern terminals)."""
     return f"\033]8;;{url}\033\\{text}\033]8;;\033\\"
@@ -142,7 +164,7 @@ def main(
     with EmbedClient() as embedder:
         qvec = embedder.embed(q)
 
-    hits = store.search(qvec, top_k=k, source=source)
+    hits = store.search(qvec, q, top_k=k, source=source)
     if not hits:
         click.echo("Not found in source material.")
         click.echo("\nReferences:\n  (none)")

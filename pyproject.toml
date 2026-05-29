@@ -12,6 +12,8 @@ dependencies = [
     "pydantic-settings>=2.5",
     "click>=8.1",
     "python-dotenv>=1.0",
+    "fastapi>=0.115",
+    "uvicorn[standard]>=0.30",
 ]
 
 [build-system]

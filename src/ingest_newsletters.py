@@ -8,6 +8,7 @@ from pathlib import Path
 import click
 
 from src.chunk import chunk_text
+from src.clean import normalize_text
 from src.config import settings
 from src.embed import EmbedClient, EmbeddingError
 from src.newsletter import parse_issue
@@ -43,7 +44,7 @@ def ingest_text_tree(root, store, embedder, size: int, overlap: int) -> dict:
         )
         for page_path in page_files:
             page = _page_number(page_path)
-            text = page_path.read_text(encoding="utf-8").strip()
+            text = normalize_text(page_path.read_text(encoding="utf-8"))
             if not text:
                 continue
             counts["pages"] += 1

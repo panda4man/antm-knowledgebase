@@ -7,6 +7,7 @@ from pathlib import Path
 import click
 
 from src.chunk import chunk_text
+from src.clean import normalize_text
 from src.config import settings
 from src.embed import EmbedClient, EmbeddingError
 from src.parse import parse_html_file
@@ -57,7 +58,7 @@ def main(site_dir: str | None, limit: int | None) -> None:
 
             try:
                 chunks = chunk_text(
-                    parsed.text,
+                    normalize_text(parsed.text),
                     size=settings.CHUNK_SIZE_TOKENS,
                     overlap=settings.CHUNK_OVERLAP_TOKENS,
                 )
