@@ -33,7 +33,7 @@ def ingest_text_tree(root, store, embedder, size: int, overlap: int) -> dict:
     testable without Qdrant/Ollama. Returns count totals.
     """
     root = Path(root)
-    counts = {"new": 0, "skipped": 0, "pages": 0, "chunks": 0}
+    counts = {"new": 0, "skipped": 0, "pages": 0, "chunks": 0, "failed": 0}
 
     for issue_dir in sorted(p for p in root.iterdir() if p.is_dir()) if root.is_dir() else []:
         issue = parse_issue(issue_dir.name)
@@ -57,7 +57,13 @@ def ingest_text_tree(root, store, embedder, size: int, overlap: int) -> dict:
                 if store.existing_hash(pid) == ch_hash:
                     counts["skipped"] += 1
                     continue
-                vec = embedder.embed(c.text)
+                try:
+                    vec = embedder.embed(c.text)
+                except EmbeddingError:
+                    # Match src/ingest.py: skip this chunk, keep going. The embed
+                    # client already retries; dedup lets a re-run resume the rest.
+                    counts["failed"] += 1
+                    continue
                 store.upsert(
                     pid=pid,
                     vector=vec,
@@ -92,22 +98,18 @@ def main(text_dir: str | None) -> None:
     store = Store()
     store.ensure_collection()
 
-    try:
-        with EmbedClient() as embedder:
-            counts = ingest_text_tree(
-                root,
-                store,
-                embedder,
-                size=settings.CHUNK_SIZE_TOKENS,
-                overlap=settings.CHUNK_OVERLAP_TOKENS,
-            )
-    except EmbeddingError as e:
-        click.echo(f"[embed-fail] {e}", err=True)
-        sys.exit(1)
+    with EmbedClient() as embedder:
+        counts = ingest_text_tree(
+            root,
+            store,
+            embedder,
+            size=settings.CHUNK_SIZE_TOKENS,
+            overlap=settings.CHUNK_OVERLAP_TOKENS,
+        )
 
     click.echo(
         f"pages={counts['pages']} chunks={counts['chunks']} "
-        f"new={counts['new']} skipped={counts['skipped']}"
+        f"new={counts['new']} skipped={counts['skipped']} failed={counts['failed']}"
     )
     click.echo(f"collection={settings.QDRANT_COLLECTION} total_points={store.count()}")
 

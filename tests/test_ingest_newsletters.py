@@ -70,7 +70,34 @@ def test_unchanged_content_is_skipped(tmp_path):
 def test_empty_text_tree_returns_zero_counts(tmp_path):
     store = FakeStore()
     counts = ingest_text_tree(tmp_path, store, FakeEmbedder(), size=500, overlap=50)
-    assert counts == {"new": 0, "skipped": 0, "pages": 0, "chunks": 0}
+    assert counts == {"new": 0, "skipped": 0, "pages": 0, "chunks": 0, "failed": 0}
+
+
+def test_embed_failure_is_counted_and_does_not_abort_run(tmp_path):
+    from src.embed import EmbeddingError
+
+    class FlakyEmbedder:
+        """Fails embedding the first chunk, succeeds afterward."""
+
+        def __init__(self):
+            self.calls = 0
+
+        def embed(self, text):
+            self.calls += 1
+            if self.calls == 1:
+                raise EmbeddingError("simulated transient failure")
+            return [0.0, 1.0]
+
+    _write_issue(tmp_path, "spring-2014", ["First page body.", "Second page body."])
+    store = FakeStore()
+
+    counts = ingest_text_tree(tmp_path, store, FlakyEmbedder(), size=500, overlap=50)
+
+    # First chunk failed; the run continued and ingested the second page.
+    assert counts["failed"] == 1
+    assert counts["new"] == 1
+    assert len(store.upserts) == 1
+    assert store.upserts[0]["title"] == "Sword and Trowel — Spring 2014, p.2"
 
 
 def test_empty_page_is_skipped_without_inflating_counts(tmp_path):
