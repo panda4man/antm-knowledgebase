@@ -62,13 +62,13 @@ def _extract_chunk(text: str, url: str, chat_json) -> dict:
     return {"churches": raw.get("churches", []), "people": raw.get("people", [])}
 
 
-def _chat_json(text: str) -> dict:
+def _chat_json(text: str, system: str = _EXTRACT_SYSTEM) -> dict:
     """One structured-output extraction call against the configured extract model."""
     url = (settings.EXTRACT_URL or settings.OLLAMA_LM_URL).rstrip("/") + "/api/chat"
     payload = {
         "model": settings.EXTRACT_MODEL,
         "messages": [
-            {"role": "system", "content": _EXTRACT_SYSTEM},
+            {"role": "system", "content": system},
             {"role": "user", "content": text},
         ],
         "stream": False,
@@ -83,6 +83,39 @@ def _chat_json(text: str) -> dict:
         return json.loads(content)
     except json.JSONDecodeError:
         return {"churches": [], "people": []}
+
+
+def _coerce_roles(roles: list) -> list[dict]:
+    """Roles may arrive as bare strings (e.g. 'Senior Apostle') or dicts; normalize to dicts."""
+    out = []
+    for r in roles or []:
+        if isinstance(r, str):
+            out.append({"title": r})
+        elif isinstance(r, dict) and r.get("title"):
+            out.append(r)
+    return out
+
+
+_RESOLVE_SYSTEM = (
+    "You consolidate a noisy, OCR-derived list of ANTM member churches and officers "
+    "into a clean canonical list. Input is JSON with \"churches\" and \"people\". "
+    "MERGE duplicate or variant spellings of the same church into ONE record (choose "
+    "the clearest full name); fix obvious OCR errors in names; set city/region/country "
+    "correctly and do NOT duplicate the country as the region; correct a country that "
+    "is clearly wrong (e.g. a Brazilian or Indian city tagged USA); DROP fragments that "
+    "are not real churches. For people, merge duplicates and make roles a list of "
+    "{title}. Do NOT invent any church or person not present in the input. Return JSON "
+    "with the same shape: {\"churches\":[{name,city,region,country,status}], "
+    "\"people\":[{name,roles:[{title}]}]}."
+)
+
+
+def _resolve_canonical(facts: dict, chat_json) -> dict:
+    """Send the normalized facts through an LLM consolidation pass to clean up OCR noise."""
+    payload = json.dumps({"churches": facts.get("churches", []),
+                          "people": facts.get("people", [])}, ensure_ascii=False)
+    raw = chat_json(payload, system=_RESOLVE_SYSTEM)
+    return {"churches": raw.get("churches", []), "people": raw.get("people", [])}
 
 
 def _norm_key(name: str) -> str:
@@ -112,7 +145,7 @@ def _normalize(candidates: list[dict]) -> dict:
             if not key:
                 continue
             rec = people.setdefault(key, {"name": p["name"], "roles": [], "provenance": []})
-            for r in p.get("roles", []):
+            for r in _coerce_roles(p.get("roles")):
                 if r not in rec["roles"]:
                     rec["roles"].append(r)
             if p.get("_prov"):
@@ -142,7 +175,10 @@ def _iter_chunks(collection: str | None):
 @click.option("--limit", type=int, default=None, help="Process only the first N chunks")
 @click.option("--all-chunks/--directory-only", default=False,
               help="Process all chunks (default: only member-church directory footers)")
-def main(out: str, collection: str | None, limit: int | None, all_chunks: bool) -> None:
+@click.option("--resolve/--no-resolve", default=True,
+              help="Run LLM consolidation pass to merge OCR duplicates (default: on)")
+def main(out: str, collection: str | None, limit: int | None, all_chunks: bool,
+         resolve: bool) -> None:
     """Extract structured church/person facts from the corpus into a reviewable JSON."""
     chunks = list(_iter_chunks(collection))
     if not all_chunks:
@@ -167,10 +203,20 @@ def main(out: str, collection: str | None, limit: int | None, all_chunks: bool) 
         candidates = list(pool.map(work, chunks))
 
     facts = _normalize(candidates)
+
+    if resolve:
+        try:
+            facts = _resolve_canonical(facts, _chat_json)
+            click.echo("LLM consolidation pass complete.", err=True)
+        except Exception as e:
+            click.echo(f"LLM consolidation pass failed (keeping unresolved facts): {e}",
+                       err=True)
+
+    resolution_note = "with LLM consolidation" if resolve else "without LLM consolidation"
     Path(out).parent.mkdir(parents=True, exist_ok=True)
     Path(out).write_text(json.dumps(facts, indent=2, ensure_ascii=False), encoding="utf-8")
     click.echo(f"wrote {len(facts['churches'])} churches, {len(facts['people'])} people "
-               f"-> {out}", err=True)
+               f"({resolution_note}) -> {out}", err=True)
 
 
 if __name__ == "__main__":

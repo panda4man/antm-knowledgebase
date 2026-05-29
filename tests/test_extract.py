@@ -1,4 +1,4 @@
-from src.extract import _normalize, _extract_chunk, _is_directory_chunk
+from src.extract import _normalize, _extract_chunk, _is_directory_chunk, _coerce_roles, _resolve_canonical
 
 
 def test_normalize_drops_junk_and_placeholders():
@@ -71,3 +71,25 @@ def test_is_directory_chunk():
     assert _is_directory_chunk(
         "a narrative paragraph about a visit to a local congregation"
     ) is False
+
+
+def test_coerce_roles_handles_strings_and_dicts():
+    result = _coerce_roles(["Senior Apostle", {"title": "Elder"}, {"church": "X"}])
+    assert result == [{"title": "Senior Apostle"}, {"title": "Elder"}]
+
+
+def test_resolve_canonical_parses_model_output():
+    stub_output = {
+        "churches": [{"name": "Lakeview Christian Life Church", "city": "Bridgeville",
+                      "region": "Pennsylvania", "country": "USA"}],
+        "people": [],
+    }
+
+    def stub_chat_json(text, system=None):
+        return stub_output
+
+    facts = {"churches": [{"name": "lakeview christian life church"}], "people": []}
+    result = _resolve_canonical(facts, stub_chat_json)
+    assert result["churches"][0]["name"] == "Lakeview Christian Life Church"
+    assert result["churches"][0]["country"] == "USA"
+    assert result["people"] == []
