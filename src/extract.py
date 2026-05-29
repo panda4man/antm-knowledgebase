@@ -110,12 +110,46 @@ _RESOLVE_SYSTEM = (
 )
 
 
+def _attach_provenance(canonical: list[dict], candidates: list[dict]) -> list[dict]:
+    """Best-effort: union provenance from candidate records whose normalized name
+    overlaps the canonical name (substring either direction)."""
+    index: dict[str, list] = {}
+    for c in candidates:
+        index.setdefault(_norm_key(c.get("name", "")), []).extend(c.get("provenance", []))
+    for item in canonical:
+        k = _norm_key(item.get("name", ""))
+        prov: list = []
+        for ck, plist in index.items():
+            if ck and k and (ck in k or k in ck):
+                prov.extend(plist)
+        item["provenance"] = prov
+    return canonical
+
+
 def _resolve_canonical(facts: dict, chat_json) -> dict:
-    """Send the normalized facts through an LLM consolidation pass to clean up OCR noise."""
-    payload = json.dumps({"churches": facts.get("churches", []),
-                          "people": facts.get("people", [])}, ensure_ascii=False)
+    """Send the normalized facts through an LLM consolidation pass to clean up OCR noise.
+
+    Sends a compact payload (no provenance/excerpts) to avoid overflowing small models,
+    then re-attaches provenance from the original candidates after resolution.
+    Falls back to the original facts if the model returns an empty result.
+    """
+    in_churches = facts.get("churches", [])
+    in_people = facts.get("people", [])
+    slim_churches = [
+        {k: c[k] for k in ("name", "city", "region", "country", "status") if c.get(k) is not None}
+        for c in in_churches
+    ]
+    slim_people = [{"name": p.get("name"), "roles": p.get("roles", [])} for p in in_people]
+    payload = json.dumps({"churches": slim_churches, "people": slim_people}, ensure_ascii=False)
     raw = chat_json(payload, system=_RESOLVE_SYSTEM)
-    return {"churches": raw.get("churches", []), "people": raw.get("people", [])}
+    out_c = raw.get("churches", [])
+    out_p = raw.get("people", [])
+    if not out_c and not out_p and (in_churches or in_people):
+        return facts  # consolidation failed/empty; keep candidates rather than wipe
+    return {
+        "churches": _attach_provenance(out_c, in_churches),
+        "people": _attach_provenance(out_p, in_people),
+    }
 
 
 def _norm_key(name: str) -> str:

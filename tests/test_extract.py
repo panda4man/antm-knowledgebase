@@ -1,3 +1,5 @@
+import json
+
 from src.extract import _normalize, _extract_chunk, _is_directory_chunk, _coerce_roles, _resolve_canonical
 
 
@@ -93,3 +95,78 @@ def test_resolve_canonical_parses_model_output():
     assert result["churches"][0]["name"] == "Lakeview Christian Life Church"
     assert result["churches"][0]["country"] == "USA"
     assert result["people"] == []
+
+
+def test_resolve_canonical_strips_provenance_from_payload():
+    """The payload sent to the model must not contain 'excerpt' or 'provenance' keys."""
+    captured = {}
+
+    def stub_chat_json(text, system=None):
+        captured["payload"] = text
+        return {
+            "churches": [{"name": "Hope Community Church", "city": "Denver",
+                          "region": "Colorado", "country": "USA"}],
+            "people": [],
+        }
+
+    facts = {
+        "churches": [{
+            "name": "Hope Community Church",
+            "city": "Denver",
+            "region": "Colorado",
+            "country": "USA",
+            "status": None,
+            "provenance": [{"url": "newsletter://2020", "excerpt": "Hope Community Church..."}],
+        }],
+        "people": [],
+    }
+    result = _resolve_canonical(facts, stub_chat_json)
+
+    payload_str = captured["payload"]
+    assert "excerpt" not in payload_str, "excerpt must not appear in the payload sent to LLM"
+    assert "provenance" not in payload_str, "provenance must not appear in the payload sent to LLM"
+    # canonical church still comes back
+    assert result["churches"][0]["name"] == "Hope Community Church"
+
+
+def test_resolve_canonical_keeps_candidates_when_model_returns_empty():
+    """If the model returns empty churches+people but input had records, return input unchanged."""
+    def stub_chat_json(text, system=None):
+        return {"churches": [], "people": []}
+
+    facts = {
+        "churches": [{"name": "Riverside Fellowship", "city": "Austin",
+                      "region": "Texas", "country": "USA", "provenance": []}],
+        "people": [],
+    }
+    result = _resolve_canonical(facts, stub_chat_json)
+
+    assert len(result["churches"]) == 1, "original church must be preserved when model returns empty"
+    assert result["churches"][0]["name"] == "Riverside Fellowship"
+
+
+def test_resolve_canonical_reattaches_provenance():
+    """Provenance from candidate records must be re-attached to the resolved canonical records."""
+    def stub_chat_json(text, system=None):
+        return {
+            "churches": [{"name": "Lakeview Christian Life Church", "city": "Bridgeville",
+                          "region": "Pennsylvania", "country": "USA"}],
+            "people": [],
+        }
+
+    facts = {
+        "churches": [{
+            "name": "Lakeview Christian Life Church",
+            "city": "Bridgeville",
+            "region": "Pennsylvania",
+            "country": "USA",
+            "provenance": [{"url": "u1"}],
+        }],
+        "people": [],
+    }
+    result = _resolve_canonical(facts, stub_chat_json)
+
+    assert len(result["churches"]) == 1
+    church = result["churches"][0]
+    assert {"url": "u1"} in church.get("provenance", []), \
+        "provenance from candidate must be re-attached to the canonical record"
