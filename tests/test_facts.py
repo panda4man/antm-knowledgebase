@@ -130,3 +130,49 @@ def test_schema_includes_family_and_event_tables():
         "SELECT name FROM sqlite_master WHERE type='table'").fetchall()}
     assert "family_relation" in names
     assert "membership_event" in names
+
+
+from src.facts import family_relations, person_events   # imported below after implementation
+
+_SAMPLE_NARRATIVE = {
+    "churches": [
+        {"name": "Lakeview Christian Life Church", "city": "Bridgeville",
+         "region": "Pennsylvania", "country": "USA", "opened": "1973",
+         "provenance": []},
+    ],
+    "people": [
+        {"name": "Norman H. James Sr.",
+         "roles": [{"title": "Senior Apostle"}],
+         "family": [
+             {"relation": "child", "person": "Norman H. James Jr."},
+             {"relation": "spouse", "person": "Rebecca A. James"},
+         ],
+         "events": [
+             {"type": "joined", "church": "Lakeview Christian Life Church",
+              "date": "1965", "note": "founding pastor"},
+         ],
+         "provenance": []},
+    ],
+}
+
+
+def test_load_populates_family_and_events():
+    conn = connect(":memory:")
+    load_from_json(conn, _SAMPLE_NARRATIVE)
+    fam = family_relations(conn, "Norman H. James Sr.")
+    assert len(fam) == 2
+    relations = {(r["related_name"], r["relation"]) for r in fam}
+    assert ("Norman H. James Jr.", "child") in relations
+    assert ("Rebecca A. James", "spouse") in relations
+    evts = person_events(conn, "Norman H. James Sr.")
+    assert len(evts) == 1
+    assert evts[0]["event_type"] == "joined"
+    assert evts[0]["date"] == "1965"
+
+
+def test_load_sets_church_opened_date():
+    conn = connect(":memory:")
+    load_from_json(conn, _SAMPLE_NARRATIVE)
+    row = conn.execute("SELECT opened FROM church WHERE name=?",
+                       ("Lakeview Christian Life Church",)).fetchone()
+    assert row["opened"] == "1973"

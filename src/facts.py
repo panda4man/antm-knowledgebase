@@ -63,7 +63,8 @@ def init_schema(conn: sqlite3.Connection) -> None:
 def load_from_json(conn: sqlite3.Connection, data: dict) -> None:
     """Full rebuild from a facts dict. Idempotent: wipes tables, then inserts."""
     init_schema(conn)
-    for table in ("provenance", "role", "person", "church"):
+    for table in ("provenance", "membership_event", "family_relation",
+                  "role", "person", "church"):
         conn.execute(f"DELETE FROM {table}")
 
     def _prov(entity_type: str, entity_id: int, items: list) -> None:
@@ -91,6 +92,17 @@ def load_from_json(conn: sqlite3.Connection, data: dict) -> None:
             conn.execute(
                 "INSERT INTO role(person_id, church_id, title) VALUES (?,?,?)",
                 (pid, church_id.get(r.get("church")), r["title"]))
+        for f in person.get("family", []):
+            conn.execute(
+                "INSERT INTO family_relation(person_id, related_name, relation) "
+                "VALUES (?,?,?)",
+                (pid, f.get("person", ""), f.get("relation", "")))
+        for ev in person.get("events", []):
+            conn.execute(
+                "INSERT INTO membership_event(person_id, church_id, event_type, date, note) "
+                "VALUES (?,?,?,?,?)",
+                (pid, church_id.get(ev.get("church")), ev.get("type", ""),
+                 ev.get("date"), ev.get("note")))
     conn.commit()
 
 
@@ -123,6 +135,34 @@ def all_roles(conn: sqlite3.Connection) -> list:
         "JOIN person p ON p.id = r.person_id "
         "LEFT JOIN church c ON c.id = r.church_id "
         "ORDER BY c.name, r.title").fetchall()
+
+
+def family_relations(conn: sqlite3.Connection, person_name: str) -> list:
+    row = conn.execute("SELECT id FROM person WHERE name=?", (person_name,)).fetchone()
+    if row is None:
+        return []
+    return conn.execute(
+        "SELECT related_name, relation FROM family_relation "
+        "WHERE person_id=? ORDER BY relation", (row["id"],)).fetchall()
+
+
+def person_events(conn: sqlite3.Connection, person_name: str) -> list:
+    row = conn.execute("SELECT id FROM person WHERE name=?", (person_name,)).fetchone()
+    if row is None:
+        return []
+    return conn.execute(
+        "SELECT ev.event_type, ev.date, ev.note, c.name AS church "
+        "FROM membership_event ev "
+        "LEFT JOIN church c ON c.id = ev.church_id "
+        "WHERE ev.person_id=? ORDER BY ev.date", (row["id"],)).fetchall()
+
+
+def church_dates(conn: sqlite3.Connection) -> list:
+    """Returns (name, opened, closed) for churches with any date populated."""
+    return conn.execute(
+        "SELECT name, opened, closed FROM church "
+        "WHERE opened IS NOT NULL OR closed IS NOT NULL "
+        "ORDER BY name").fetchall()
 
 
 _STRUCT_KEYWORDS = (
