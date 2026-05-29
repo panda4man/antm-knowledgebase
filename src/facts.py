@@ -32,6 +32,20 @@ CREATE TABLE IF NOT EXISTS provenance (
   entity_id INTEGER NOT NULL,
   url TEXT, excerpt TEXT
 );
+CREATE TABLE IF NOT EXISTS family_relation (
+  id INTEGER PRIMARY KEY,
+  person_id INTEGER NOT NULL REFERENCES person(id),
+  related_name TEXT NOT NULL,
+  relation TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS membership_event (
+  id INTEGER PRIMARY KEY,
+  person_id INTEGER REFERENCES person(id),
+  church_id INTEGER REFERENCES church(id),
+  event_type TEXT NOT NULL,
+  date TEXT,
+  note TEXT
+);
 """
 
 

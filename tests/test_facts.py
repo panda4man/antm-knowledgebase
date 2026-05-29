@@ -121,3 +121,12 @@ def test_answer_structured_roles_branch():
     # must NOT contain raw location strings (proves roles branch, not locations branch)
     assert "Bridgeville, Pennsylvania, USA" not in captured["user"]
     assert out == "Norman H. James Sr. is the senior apostle."
+
+
+def test_schema_includes_family_and_event_tables():
+    conn = connect(":memory:")
+    init_schema(conn)
+    names = {r[0] for r in conn.execute(
+        "SELECT name FROM sqlite_master WHERE type='table'").fetchall()}
+    assert "family_relation" in names
+    assert "membership_event" in names
