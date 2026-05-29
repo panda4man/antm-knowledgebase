@@ -178,6 +178,13 @@ _STRUCT_KEYWORDS = (
     "pastor", "elder", "bishop", "apostle", "hierarchy", "directory",
     "who leads", "who led", "role", "roles", "members", "member churches",
     "leader", "leaders", "officer", "officers", "who ran",
+    # family
+    "children", "child", "grandchildren", "grandchild", "family tree",
+    "family", "son", "daughter", "wife", "husband", "spouse", "married",
+    "parent", "parents", "sibling", "siblings",
+    # events
+    "when did", "opened", "closed", "founded", "joined", "left", "quit",
+    "membership", "leave", "depart",
 )
 
 
@@ -193,9 +200,22 @@ def route(question: str, llm_fallback: Callable[[str], bool] | None = None) -> s
 
 NOT_FOUND = "Not found in source material."
 
-_ROLE_KEYWORDS = ("pastor", "elder", "bishop", "apostle", "hierarchy",
-                  "role", "roles", "who leads", "who led",
-                  "leader", "leaders", "officer", "officers", "who ran")
+_ROLE_KEYWORDS = (
+    "pastor", "elder", "bishop", "apostle", "hierarchy",
+    "role", "roles", "who leads", "who led",
+    "leader", "leaders", "officer", "officers", "who ran",
+)
+
+_FAMILY_KEYWORDS = (
+    "children", "child", "grandchildren", "grandchild", "family tree",
+    "family", "son", "daughter", "wife", "husband", "spouse", "married",
+    "parent", "parents", "sibling", "siblings",
+)
+
+_EVENT_KEYWORDS = (
+    "when did", "opened", "closed", "founded", "joined", "left", "quit",
+    "membership", "leave", "depart",
+)
 
 _STRUCT_ANSWER_SYSTEM = (
     "You answer using ONLY the facts listed below, which were extracted from the "
@@ -209,19 +229,57 @@ def _default_chat(messages: list[dict]) -> str:
     return _chat_once(messages)
 
 
-def answer_structured(question: str, conn: sqlite3.Connection, chat_fn: Callable[[list[dict]], str] | None = None) -> str:
+def answer_structured(question: str, conn: sqlite3.Connection,
+                      chat_fn: Callable[[list[dict]], str] | None = None) -> str:
     chat_fn = chat_fn or _default_chat
     q = question.lower()
-    if any(k in q for k in _ROLE_KEYWORDS):
+
+    if any(k in q for k in _FAMILY_KEYWORDS):
+        # Gather all family relations from the DB
+        rows = conn.execute(
+            "SELECT p.name AS person, fr.related_name, fr.relation "
+            "FROM family_relation fr JOIN person p ON p.id = fr.person_id "
+            "ORDER BY p.name, fr.relation").fetchall()
+        facts = "\n".join(
+            f"- {r['person']} — {r['relation']} — {r['related_name']}" for r in rows)
+        kind = "ANTM family relations (person — relation — related person)"
+
+    elif any(k in q for k in _EVENT_KEYWORDS):
+        # Church dates + membership events
+        church_rows = conn.execute(
+            "SELECT name, opened, closed FROM church "
+            "WHERE opened IS NOT NULL OR closed IS NOT NULL ORDER BY name").fetchall()
+        ev_rows = conn.execute(
+            "SELECT p.name AS person, ev.event_type, ev.date, ev.note, c.name AS church "
+            "FROM membership_event ev "
+            "JOIN person p ON p.id = ev.person_id "
+            "LEFT JOIN church c ON c.id = ev.church_id "
+            "ORDER BY ev.date").fetchall()
+        church_lines = [
+            f"- {r['name']}: opened {r['opened'] or '?'}"
+            + (f", closed {r['closed']}" if r["closed"] else "")
+            for r in church_rows]
+        ev_lines = [
+            f"- {r['person']} {r['event_type']}"
+            + (f" {r['church']}" if r["church"] else "")
+            + (f" ({r['date']})" if r["date"] else "")
+            + (f" — {r['note']}" if r["note"] else "")
+            for r in ev_rows]
+        facts = "\n".join(church_lines + ev_lines)
+        kind = "ANTM church and membership events"
+
+    elif any(k in q for k in _ROLE_KEYWORDS):
         rows = all_roles(conn)
         facts = "\n".join(
             f"- {r['person']} — {r['title']}"
             + (f" at {r['church']}" if r["church"] else "")
             for r in rows)
         kind = "ANTM church leadership and roles"
+
     else:
         facts = "\n".join(f"- {name}: {loc}" for name, loc in church_locations(conn))
         kind = "ANTM member churches and their locations"
+
     if not facts.strip():
         return NOT_FOUND
     messages = [

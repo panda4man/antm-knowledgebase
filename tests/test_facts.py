@@ -1,4 +1,4 @@
-from src.facts import connect, init_schema, _merge_facts
+from src.facts import connect, init_schema, _merge_facts, route, answer_structured
 
 
 def test_init_schema_creates_tables():
@@ -224,3 +224,44 @@ def test_merge_facts_unions_family_and_events():
     assert {"relation": "child", "person": "Norman H. James Jr."} in p["family"]
     assert any(e["type"] == "joined" for e in p["events"])
     assert {"title": "Senior Apostle"} in p["roles"]   # original role preserved
+
+
+def test_route_family_keywords():
+    assert route("who are the children of Norman James?") == "structured"
+    assert route("what is the family tree of the james family?") == "structured"
+    assert route("did pastor james have grandchildren?") == "structured"
+
+
+def test_route_event_keywords():
+    assert route("when did lakeview christian life church open?") == "structured"
+    assert route("when did someone leave the church?") == "structured"
+
+
+def test_answer_structured_family_branch():
+    conn = connect(":memory:")
+    load_from_json(conn, _SAMPLE_NARRATIVE)   # defined at module level in Task 2
+
+    def fake_chat(messages):
+        captured_user.append(messages[-1]["content"])
+        return "Norman H. James Sr. has child Norman H. James Jr. [1]."
+
+    captured_user = []
+    out = answer_structured("who are the children of Norman James Sr?", conn,
+                            chat_fn=fake_chat)
+    assert "Norman H. James Jr." in captured_user[0]
+    assert "child" in captured_user[0]
+
+
+def test_answer_structured_event_branch():
+    conn = connect(":memory:")
+    load_from_json(conn, _SAMPLE_NARRATIVE)
+
+    def fake_chat(messages):
+        captured.append(messages[-1]["content"])
+        return "Norman joined Lakeview in 1965 [1]."
+
+    captured = []
+    out = answer_structured("when did Norman James join Lakeview?", conn,
+                            chat_fn=fake_chat)
+    assert "1965" in captured[0]
+    assert "joined" in captured[0].lower()
