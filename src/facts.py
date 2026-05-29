@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import copy
 import json as _json
 import sqlite3
 from collections.abc import Callable
@@ -237,7 +238,8 @@ def _norm_name(name: str) -> str:
 def _merge_facts(base: dict, overlay: dict) -> dict:
     """Merge overlay into base: churches fill missing fields, people union family/events/roles."""
     # churches by normalised name
-    base_ch: dict[str, dict] = {_norm_name(c["name"]): c for c in base.get("churches", [])}
+    base_ch: dict[str, dict] = {_norm_name(c["name"]): copy.deepcopy(c)
+                                 for c in base.get("churches", []) if c.get("name")}
     for c in overlay.get("churches", []):
         key = _norm_name(c.get("name", ""))
         if not key:
@@ -247,47 +249,49 @@ def _merge_facts(base: dict, overlay: dict) -> dict:
             for f in ("opened", "closed", "status", "city", "region", "country"):
                 if not rec.get(f) and c.get(f):
                     rec[f] = c[f]
-            seen = {(p["url"], p.get("excerpt", "")[:30]) for p in rec.get("provenance", [])}
+            seen = {(p.get("url", ""), p.get("excerpt", "")[:30]) for p in rec.get("provenance", [])}
             for p in c.get("provenance", []):
-                k = (p["url"], p.get("excerpt", "")[:30])
+                k = (p.get("url", ""), p.get("excerpt", "")[:30])
                 if k not in seen:
                     rec.setdefault("provenance", []).append(p)
                     seen.add(k)
         else:
-            base_ch[key] = dict(c)
+            base_ch[key] = copy.deepcopy(c)
 
     # people by normalised name
-    base_pp: dict[str, dict] = {_norm_name(p["name"]): p for p in base.get("people", [])}
+    base_pp: dict[str, dict] = {_norm_name(p["name"]): copy.deepcopy(p)
+                                 for p in base.get("people", []) if p.get("name")}
     for person in overlay.get("people", []):
         key = _norm_name(person.get("name", ""))
         if not key:
             continue
         if key in base_pp:
             rec = base_pp[key]
-            # union roles
-            seen_roles = {r.get("title", "") for r in rec.get("roles", [])}
+            # union roles — dedup on (title, church) so same title at different churches is kept
+            seen_roles = {(r.get("title", ""), r.get("church", "")) for r in rec.get("roles", [])}
             for r in person.get("roles", []):
-                if r.get("title", "") not in seen_roles:
+                k = (r.get("title", ""), r.get("church", ""))
+                if k not in seen_roles:
                     rec.setdefault("roles", []).append(r)
-                    seen_roles.add(r.get("title", ""))
+                    seen_roles.add(k)
             # union family
-            seen_fam = {(f["relation"], _norm_name(f["person"]))
+            seen_fam = {(f.get("relation", ""), _norm_name(f.get("person", "")))
                         for f in rec.get("family", [])}
             for f in person.get("family", []):
                 k = (f.get("relation", ""), _norm_name(f.get("person", "")))
                 if k not in seen_fam:
                     rec.setdefault("family", []).append(f)
                     seen_fam.add(k)
-            # union events (dedupe on type+date+church)
-            seen_ev = {(e.get("type", ""), e.get("date", ""), e.get("church", ""))
+            # union events (dedupe on type+date+normalised church)
+            seen_ev = {(e.get("type", ""), e.get("date", ""), _norm_name(e.get("church", "")))
                        for e in rec.get("events", [])}
             for e in person.get("events", []):
-                k = (e.get("type", ""), e.get("date", ""), e.get("church", ""))
+                k = (e.get("type", ""), e.get("date", ""), _norm_name(e.get("church", "")))
                 if k not in seen_ev:
                     rec.setdefault("events", []).append(e)
                     seen_ev.add(k)
         else:
-            base_pp[key] = dict(person)
+            base_pp[key] = copy.deepcopy(person)
 
     return {
         "churches": list(base_ch.values()),
