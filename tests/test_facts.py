@@ -132,7 +132,7 @@ def test_schema_includes_family_and_event_tables():
     assert "membership_event" in names
 
 
-from src.facts import family_relations, person_events   # imported below after implementation
+from src.facts import family_relations, person_events, church_dates
 
 _SAMPLE_NARRATIVE = {
     "churches": [
@@ -176,3 +176,24 @@ def test_load_sets_church_opened_date():
     row = conn.execute("SELECT opened FROM church WHERE name=?",
                        ("Lakeview Christian Life Church",)).fetchone()
     assert row["opened"] == "1973"
+
+
+def test_load_from_json_is_idempotent_with_family_and_events():
+    conn = connect(":memory:")
+    load_from_json(conn, _SAMPLE_NARRATIVE)
+    fam_count_1 = conn.execute("SELECT COUNT(*) FROM family_relation").fetchone()[0]
+    ev_count_1 = conn.execute("SELECT COUNT(*) FROM membership_event").fetchone()[0]
+    load_from_json(conn, _SAMPLE_NARRATIVE)
+    fam_count_2 = conn.execute("SELECT COUNT(*) FROM family_relation").fetchone()[0]
+    ev_count_2 = conn.execute("SELECT COUNT(*) FROM membership_event").fetchone()[0]
+    assert fam_count_1 == fam_count_2
+    assert ev_count_1 == ev_count_2
+
+
+def test_church_dates_returns_dated_churches():
+    conn = connect(":memory:")
+    load_from_json(conn, _SAMPLE_NARRATIVE)
+    dates = church_dates(conn)
+    assert len(dates) == 1
+    assert dates[0]["name"] == "Lakeview Christian Life Church"
+    assert dates[0]["opened"] == "1973"

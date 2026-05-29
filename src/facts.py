@@ -93,15 +93,22 @@ def load_from_json(conn: sqlite3.Connection, data: dict) -> None:
                 "INSERT INTO role(person_id, church_id, title) VALUES (?,?,?)",
                 (pid, church_id.get(r.get("church")), r["title"]))
         for f in person.get("family", []):
+            rel_name = f.get("person", "").strip()
+            rel_type = f.get("relation", "").strip()
+            if not rel_name or not rel_type:
+                continue
             conn.execute(
                 "INSERT INTO family_relation(person_id, related_name, relation) "
                 "VALUES (?,?,?)",
-                (pid, f.get("person", ""), f.get("relation", "")))
+                (pid, rel_name, rel_type))
         for ev in person.get("events", []):
+            ev_type = ev.get("type", "").strip()
+            if not ev_type:
+                continue
             conn.execute(
                 "INSERT INTO membership_event(person_id, church_id, event_type, date, note) "
                 "VALUES (?,?,?,?,?)",
-                (pid, church_id.get(ev.get("church")), ev.get("type", ""),
+                (pid, church_id.get(ev.get("church")), ev_type,
                  ev.get("date"), ev.get("note")))
     conn.commit()
 
