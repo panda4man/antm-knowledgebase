@@ -10,6 +10,7 @@ from pydantic import BaseModel
 
 from src.config import settings
 from src.embed import EmbedClient
+from src import facts as facts_mod
 from src.query import _cited_indices, _shorten, generate_answer, retrieve
 from src.store import Store
 
@@ -44,6 +45,11 @@ def query(req: QueryRequest) -> QueryResponse:
     q = req.question.strip()
     if not q:
         return QueryResponse(answer="Please enter a question.", sources=[])
+
+    if (settings.ROUTER_ENABLED and Path(settings.FACTS_DB).exists()
+            and facts_mod.route(q) == "structured"):
+        conn = facts_mod.connect(settings.FACTS_DB)
+        return QueryResponse(answer=facts_mod.answer_structured(q, conn), sources=[])
 
     with EmbedClient() as embedder:
         hits = retrieve(_store, embedder, q, top_k=settings.TOP_K, source=None)

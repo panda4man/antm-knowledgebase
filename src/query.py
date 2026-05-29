@@ -238,6 +238,17 @@ def main(
         sys.exit(1)
 
     k = top_k or settings.TOP_K
+
+    from pathlib import Path as _Path
+
+    from src import facts as facts_mod
+
+    if (settings.ROUTER_ENABLED and _Path(settings.FACTS_DB).exists()
+            and facts_mod.route(q) == "structured"):
+        conn = facts_mod.connect(settings.FACTS_DB)
+        click.echo(facts_mod.answer_structured(q, conn))
+        return
+
     store = Store()
 
     with EmbedClient() as embedder:
