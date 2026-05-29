@@ -159,3 +159,28 @@ def answer_structured(question: str, conn: sqlite3.Connection, chat_fn=None) -> 
         {"role": "user", "content": f"Question: {question}\n\n{kind}:\n{facts}"},
     ]
     return chat_fn(messages)
+
+
+import json as _json
+from pathlib import Path
+
+import click
+
+from src.config import settings
+
+
+@click.command()
+@click.argument("facts_json", default="data/facts/facts.json")
+def main(facts_json: str) -> None:
+    """Load a reviewed facts JSON into the SQLite fact store (full rebuild)."""
+    data = _json.loads(Path(facts_json).read_text(encoding="utf-8"))
+    Path(settings.FACTS_DB).parent.mkdir(parents=True, exist_ok=True)
+    conn = connect(settings.FACTS_DB)
+    load_from_json(conn, data)
+    n_c = conn.execute("SELECT COUNT(*) FROM church").fetchone()[0]
+    n_p = conn.execute("SELECT COUNT(*) FROM person").fetchone()[0]
+    click.echo(f"loaded {n_c} churches, {n_p} people -> {settings.FACTS_DB}")
+
+
+if __name__ == "__main__":
+    main()
