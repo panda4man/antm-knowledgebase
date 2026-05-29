@@ -183,7 +183,7 @@ _STRUCT_KEYWORDS = (
     "family", "son", "daughter", "wife", "husband", "spouse", "married",
     "parent", "parents", "sibling", "siblings",
     # events
-    "when did", "opened", "closed", "founded", "joined", "left", "quit",
+    "when did", "opened", "closed", "opening", "closing", "founded", "joined", "left", "quit",
     "membership", "leave", "depart",
 )
 
@@ -213,7 +213,7 @@ _FAMILY_KEYWORDS = (
 )
 
 _EVENT_KEYWORDS = (
-    "when did", "opened", "closed", "founded", "joined", "left", "quit",
+    "when did", "opened", "closed", "opening", "closing", "founded", "joined", "left", "quit",
     "membership", "leave", "depart",
 )
 
