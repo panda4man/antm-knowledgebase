@@ -70,11 +70,11 @@ _JUNK_NAMES: frozenset[str] = frozenset({
 })
 
 
-def _clean(value: str | None) -> str | None:
+def _clean(value) -> str | None:
     """Return None if value is empty, whitespace, or a known placeholder string."""
     if value is None:
         return None
-    stripped = value.strip()
+    stripped = str(value).strip()
     if not stripped:
         return None
     if stripped.lower() in _PLACEHOLDERS:
@@ -107,7 +107,7 @@ def _chat_json(text: str, system: str = _EXTRACT_SYSTEM) -> dict:
         "options": {"temperature": 0},
         "think": False,
     }
-    resp = httpx.post(url, json=payload, timeout=None)
+    resp = httpx.post(url, json=payload, timeout=120.0)
     resp.raise_for_status()
     content = resp.json().get("message", {}).get("content") or "{}"
     try:
@@ -201,7 +201,7 @@ def _dedupe_churches(churches: list[dict]) -> list[dict]:
             merged[key] = {**c, "provenance": list(c.get("provenance", []))}
         else:
             rec = merged[key]
-            for f in ("city", "region", "country", "status"):
+            for f in ("city", "region", "country", "status", "opened", "closed"):
                 if not rec.get(f) and c.get(f):
                     rec[f] = c[f]
             rec["provenance"].extend(c.get("provenance", []))
@@ -217,13 +217,19 @@ def _dedupe_people(people: list[dict]) -> list[dict]:
         titles = [r for r in _coerce_roles(p.get("roles"))
                   if r.get("title", "").strip()]
         if key not in merged:
-            merged[key] = {"name": p["name"], "roles": [], "provenance": list(p.get("provenance", []))}
+            merged[key] = {"name": p["name"], "roles": [], "family": [], "events": [], "provenance": list(p.get("provenance", []))}
         rec = merged[key]
         seen = {r["title"] for r in rec["roles"]}
         for r in titles:
             if r["title"] not in seen:
                 rec["roles"].append(r)
                 seen.add(r["title"])
+        for rel in p.get("family", []):
+            if rel and rel not in rec["family"]:
+                rec["family"].append(rel)
+        for ev in p.get("events", []):
+            if ev and ev not in rec["events"]:
+                rec["events"].append(ev)
         rec["provenance"].extend(p.get("provenance", []))
     return list(merged.values())
 
@@ -248,8 +254,9 @@ def _normalize(candidates: list[dict]) -> dict:
                 continue
             rec = churches.setdefault(key, {
                 "name": c["name"], "city": None, "region": None,
-                "country": None, "status": None, "provenance": []})
-            for f in ("city", "region", "country", "status"):
+                "country": None, "status": None,
+                "opened": None, "closed": None, "provenance": []})
+            for f in ("city", "region", "country", "status", "opened", "closed"):
                 if not rec[f]:
                     rec[f] = _clean(c.get(f))
             if c.get("_prov"):
@@ -258,10 +265,17 @@ def _normalize(candidates: list[dict]) -> dict:
             key = _norm_key(p.get("name", ""))
             if not key:
                 continue
-            rec = people.setdefault(key, {"name": p["name"], "roles": [], "provenance": []})
+            rec = people.setdefault(key, {
+                "name": p["name"], "roles": [], "family": [], "events": [], "provenance": []})
             for r in _coerce_roles(p.get("roles")):
                 if r not in rec["roles"]:
                     rec["roles"].append(r)
+            for rel in p.get("family", []):
+                if rel and rel not in rec["family"]:
+                    rec["family"].append(rel)
+            for ev in p.get("events", []):
+                if ev and ev not in rec["events"]:
+                    rec["events"].append(ev)
             if p.get("_prov"):
                 rec["provenance"].append(p["_prov"])
 
