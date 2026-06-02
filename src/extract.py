@@ -30,11 +30,16 @@ _NARRATIVE_EXTRACT_SYSTEM = (
     "Return JSON with keys \"churches\" and \"people\".\n"
     "churches: any church mentioned with an open or close date. Include name, "
     "opened (year/date if stated), closed (year/date if stated, else null).\n"
-    "people: any person mentioned with family relations or membership events. "
-    "For each person: name, roles (empty list), family (list of {relation, person} "
+    "people: any person mentioned with family relations, roles, or membership events. "
+    "For each person: name, "
+    "roles (list of {title, church} where title is their stated role at that church, "
+    "e.g. 'pastor', 'elder', 'bishop', 'apostle', and church is the church name "
+    "they serve at or null; leave empty list if no role stated), "
+    "family (list of {relation, person} "
     "where relation is 'parent', 'child', 'spouse', or 'sibling'), "
-    "events (list of {type, church, date, note} where type is 'joined', 'left', "
-    "'founded', or 'closed'; date is the year/date mentioned or null; note is a "
+    "events (list of {type, church, date, note} where type is one of 'joined', 'left', "
+    "'founded', 'closed', 'baptized', 'ordained', 'died'; "
+    "date is the year/date mentioned or null; note is a "
     "brief phrase from the text explaining the event, or null).\n"
     "Use ONLY what the passage states. If nothing relevant, return "
     "{\"churches\": [], \"people\": []}."
@@ -52,6 +57,7 @@ _NARRATIVE_KEYWORDS = frozenset({
     "father", "mother", "parent", "family",
     "joined", "left", "departed", "founded", "opened", "closed", "planted",
     "passed away", "died", "moved", "transferred",
+    "baptized", "baptised", "baptism", "ordained", "ordination",
 })
 
 def _is_narrative_chunk(text: str) -> bool:
@@ -60,6 +66,61 @@ def _is_narrative_chunk(text: str) -> bool:
     if _is_directory_chunk(low):   # directory footers are handled by the other pass
         return False
     return any(kw in low for kw in _NARRATIVE_KEYWORDS)
+
+
+_ORG_EXTRACT_SYSTEM = (
+    "You extract organization-level events from ONE OCR'd ANTM (Association of New "
+    "Testament Ministries) newsletter passage. Return JSON with key \"org_events\".\n"
+    "Each event: event_type (one of: leadership_transition, church_merger, church_rename, "
+    "expulsion, governance_change, power_consolidation, association_founding, "
+    "disciplinary_action), "
+    "date (year or YYYY-MM-DD if stated, else null), "
+    "date_approx (human-readable qualifier if the date is uncertain, else null), "
+    "actor (the primary person driving the event, or null), "
+    "subject (the affected person or church name, or null), "
+    "church (church name most affected, or null), "
+    "description (one sentence describing what happened), "
+    "excerpt (verbatim phrase from the passage that supports this event, max 120 chars).\n"
+    "Only extract events affecting the ENTIRE association or its governance — NOT "
+    "individual membership events like someone joining a single congregation. "
+    "If no org-level events are present, return {\"org_events\": []}.\n"
+    "Use ONLY the passage. Do not invent."
+)
+
+_ORG_KEYWORDS = frozenset({
+    "association", "antm", "board", "treasurer", "secretary", "governance",
+    "senior apostle", "executive", "incorporated", "501(c)", "tax-exempt",
+    "merge", "merger", "dissolv", "transition", "leadership",
+    "ouster", "removed", "expelled", "dismissed", "resigned",
+    "took over", "took control", "consolidated", "new direction",
+    "pastor otis", "christopher otis", "chris otis",
+})
+
+
+def _is_org_chunk(text: str) -> bool:
+    """True for passages likely to contain association-level governance events."""
+    low = text.lower()
+    if _is_directory_chunk(low):
+        return False
+    return any(kw in low for kw in _ORG_KEYWORDS)
+
+
+def _normalize_org_events(candidates: list[dict]) -> list[dict]:
+    """Dedupe org events on (event_type, date, actor, subject)."""
+    seen: set[tuple] = set()
+    out: list[dict] = []
+    for cand in candidates:
+        for ev in cand.get("org_events", []):
+            key = (
+                ev.get("event_type", ""),
+                ev.get("date") or "",
+                ev.get("actor") or "",
+                ev.get("subject") or "",
+            )
+            if key not in seen:
+                seen.add(key)
+                out.append(ev)
+    return out
 
 _PLACEHOLDERS: frozenset[str] = frozenset({
     "not specified", "unknown", "n/a", "none", "not stated",
@@ -305,15 +366,25 @@ def _iter_chunks(collection: str | None):
               help="Process all chunks (default: only member-church directory footers)")
 @click.option("--narrative-only", is_flag=True, default=False,
               help="Process only narrative chunks (family/event keywords); uses narrative prompt")
+@click.option("--org-only", is_flag=True, default=False,
+              help="Process only org-governance chunks; outputs {org_events:[...]} JSON")
 @click.option("--resolve/--no-resolve", default=True,
               help="Run LLM consolidation pass to merge OCR duplicates (default: on)")
 def main(out: str, collection: str | None, limit: int | None, all_chunks: bool,
-         narrative_only: bool, resolve: bool) -> None:
+         narrative_only: bool, org_only: bool, resolve: bool) -> None:
     """Extract structured church/person facts from the corpus into a reviewable JSON."""
+    if narrative_only and org_only:
+        raise click.UsageError("--narrative-only and --org-only are mutually exclusive")
+    if all_chunks and org_only:
+        raise click.UsageError("--all-chunks and --org-only are mutually exclusive")
+
     chunks = list(_iter_chunks(collection))
     if narrative_only:
         chunks = [(t, u) for (t, u) in chunks if _is_narrative_chunk(t)]
         click.echo(f"{len(chunks)} narrative chunks matched.", err=True)
+    elif org_only:
+        chunks = [(t, u) for (t, u) in chunks if _is_org_chunk(t)]
+        click.echo(f"{len(chunks)} org-governance chunks matched.", err=True)
     elif not all_chunks:
         chunks = [(t, u) for (t, u) in chunks if _is_directory_chunk(t)]
         click.echo(f"{len(chunks)} directory chunks matched.", err=True)
@@ -321,6 +392,29 @@ def main(out: str, collection: str | None, limit: int | None, all_chunks: bool,
         chunks = chunks[:limit]
     click.echo(f"extracting from {len(chunks)} chunks with {settings.EXTRACT_MODEL} "
                f"(concurrency {settings.EXTRACT_CONCURRENCY})...", err=True)
+
+    if org_only:
+        def work_org(item):
+            text, url = item
+            if not text.strip():
+                return {"org_events": []}
+            try:
+                raw = _chat_json(text, system=_ORG_EXTRACT_SYSTEM)
+                return {"org_events": raw.get("org_events", [])}
+            except Exception as e:
+                click.echo(f"  chunk {url} failed: {e}", err=True)
+                return {"org_events": []}
+
+        with ThreadPoolExecutor(max_workers=settings.EXTRACT_CONCURRENCY) as pool:
+            candidates = list(pool.map(work_org, chunks))
+
+        out_path = out if out != "data/facts/facts.json" else "data/facts/org_events.json"
+        events = _normalize_org_events(candidates)
+        Path(out_path).parent.mkdir(parents=True, exist_ok=True)
+        Path(out_path).write_text(
+            json.dumps({"org_events": events}, indent=2, ensure_ascii=False), encoding="utf-8")
+        click.echo(f"wrote {len(events)} org events -> {out_path}", err=True)
+        return
 
     extract_system = _NARRATIVE_EXTRACT_SYSTEM if narrative_only else _EXTRACT_SYSTEM
 

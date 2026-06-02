@@ -1,0 +1,10 @@
+{
+  "mcpServers": {
+    "jcodemunch": {
+      "type": "stdio",
+      "command": ".venv/bin/jcodemunch-mcp",
+      "args": [],
+      "env": {}
+    }
+  }
+}

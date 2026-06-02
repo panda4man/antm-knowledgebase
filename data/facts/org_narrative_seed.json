@@ -1,0 +1,100 @@
+{
+  "_comment": "Manually-authored Layer 3 seed facts. Load with: python -m src.facts load-narrative-seed",
+  "eras": [
+    {
+      "name": "Founding Era",
+      "year_start": 1966,
+      "year_end": 1979,
+      "summary": "Norman H. James Sr. founds Wellspring (initially South Hills Christian Center) in Bridgeville, Pennsylvania, which becomes the anchor congregation of the Association of New Testament Ministries. The association emerges as a fellowship of like-minded apostolic congregations along the eastern US seaboard.",
+      "source": "seed"
+    },
+    {
+      "name": "Growth Era",
+      "year_start": 1980,
+      "year_end": 2009,
+      "summary": "The association expands to roughly a dozen member churches across the eastern United States, Brazil, and India. The Sword and Trowel newsletter becomes the primary communication vehicle. New congregations are planted in Tennessee, Maine, Ohio, and overseas through apostolic missions.",
+      "source": "seed"
+    },
+    {
+      "name": "Decline Era",
+      "year_start": 2010,
+      "year_end": 2022,
+      "summary": "Membership begins contracting. Several congregations close or depart. Norman H. James Sr.'s health deteriorates significantly and the family spends extended periods away from Pittsburgh. The newsletter becomes irregular. By the mid-2010s the active member church roster has shrunk considerably.",
+      "source": "seed"
+    },
+    {
+      "name": "2023 Transition",
+      "year_start": 2023,
+      "year_end": null,
+      "summary": "Christopher D. Otis, longtime Treasurer of ANTM, orchestrates the removal of Norman H. James Sr. and the James family from the association's leadership. Otis consolidates control, and the Westerville, Ohio congregation effectively becomes the administrative center of the reconstituted association while Lakeview Christian Life Church in Bridgeville, Pennsylvania — the historic home congregation of the Jameses — passes to new governance.",
+      "source": "seed"
+    }
+  ],
+  "org_events": [
+    {
+      "era_name": "Founding Era",
+      "event_type": "association_founding",
+      "date": "1966",
+      "date_approx": "~1966",
+      "actor": "Norman H. James Sr.",
+      "subject": null,
+      "church_name": null,
+      "description": "Norman H. James Sr. founds Wellspring (initially South Hills Christian Center) in Bridgeville, PA, which becomes the anchor congregation of ANTM.",
+      "confidence": "seed",
+      "source": "seed",
+      "excerpt": null
+    },
+    {
+      "era_name": "Decline Era",
+      "event_type": "leadership_transition",
+      "date": null,
+      "date_approx": "~early 2010s",
+      "actor": "Norman H. James Sr.",
+      "subject": null,
+      "church_name": "Lakeview Christian Life Church",
+      "description": "Norman H. James Sr.'s health deteriorates significantly; he and Rebecca James spend extended periods away from Pittsburgh, creating a de facto vacuum in central ANTM leadership.",
+      "confidence": "seed",
+      "source": "seed",
+      "excerpt": null
+    },
+    {
+      "era_name": "2023 Transition",
+      "event_type": "power_consolidation",
+      "date": "2023",
+      "date_approx": "2023",
+      "actor": "Christopher D. Otis",
+      "subject": "Norman H. James Sr.",
+      "church_name": "Christian Life Church of Westerville",
+      "description": "Christopher D. Otis engineers the ouster of Norman H. James Sr. and the James family from ANTM leadership, consolidating control over the association and its primary assets.",
+      "confidence": "seed",
+      "source": "seed",
+      "excerpt": null
+    },
+    {
+      "era_name": "2023 Transition",
+      "event_type": "expulsion",
+      "date": "2023",
+      "date_approx": "2023",
+      "actor": "Christopher D. Otis",
+      "subject": "Norman H. James Sr.",
+      "church_name": null,
+      "description": "Norman H. James Sr. and the James family are removed from or effectively excluded from the governance and life of the Association of New Testament Ministries.",
+      "confidence": "seed",
+      "source": "seed",
+      "excerpt": null
+    },
+    {
+      "era_name": "2023 Transition",
+      "event_type": "church_merger",
+      "date": "2023",
+      "date_approx": "~2023",
+      "actor": "Christopher D. Otis",
+      "subject": null,
+      "church_name": "Lakeview Christian Life Church",
+      "description": "Effective operational control of Lakeview Christian Life Church in Bridgeville, PA passes to Otis's faction; Christian Life Church of Westerville in Ohio becomes the administrative center of the reconstituted association.",
+      "confidence": "seed",
+      "source": "seed",
+      "excerpt": null
+    }
+  ]
+}

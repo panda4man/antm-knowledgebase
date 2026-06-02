@@ -68,7 +68,10 @@ def test_route_structured_by_keyword():
 
 
 def test_route_semantic_default():
-    assert route("what doctrines did they teach about baptism?") == "semantic"
+    # doctrine/teaching keywords now route to structured (Layer 2 semantic_chunk)
+    assert route("what doctrines did they teach about baptism?") == "structured"
+    # questions with no recognized keywords fall through to semantic
+    assert route("tell me about the general vibe of the organization") == "semantic"
 
 
 def test_route_llm_fallback_when_no_keyword():
@@ -265,3 +268,149 @@ def test_answer_structured_event_branch():
                           chat_fn=fake_chat)
     assert "1965" in captured[0]
     assert "joined" in captured[0].lower()
+
+
+# ── Layer 3: Organizational Narrative ────────────────────────────────────────
+
+from src.facts import load_narrative_seed, answer_narrative
+
+_SEED = {
+    "eras": [
+        {"name": "Founding Era", "year_start": 1966, "year_end": 1979,
+         "summary": "James Sr. founds Wellspring.", "source": "seed"},
+        {"name": "2023 Transition", "year_start": 2023, "year_end": None,
+         "summary": "Otis ousts the Jameses.", "source": "seed"},
+    ],
+    "org_events": [
+        {"era_name": "Founding Era", "event_type": "association_founding",
+         "date": "1966", "date_approx": "~1966",
+         "actor": "Norman H. James Sr.", "subject": None, "church_name": None,
+         "description": "James Sr. founds Wellspring in Bridgeville PA.",
+         "confidence": "seed", "source": "seed", "excerpt": None},
+        {"era_name": "2023 Transition", "event_type": "expulsion",
+         "date": "2023", "date_approx": "2023",
+         "actor": "Christopher D. Otis", "subject": "Norman H. James Sr.",
+         "church_name": "Lakeview Christian Life Church",
+         "description": "Otis removes the James family from ANTM governance.",
+         "confidence": "seed", "source": "seed", "excerpt": None},
+    ],
+}
+
+
+def test_schema_includes_org_tables():
+    conn = connect(":memory:")
+    init_schema(conn)
+    names = {r[0] for r in conn.execute(
+        "SELECT name FROM sqlite_master WHERE type='table'").fetchall()}
+    assert "org_era" in names
+    assert "org_event" in names
+    assert "org_narrative_provenance" in names
+
+
+def test_load_narrative_seed_inserts_eras_and_events():
+    conn = connect(":memory:")
+    init_schema(conn)
+    eras, events = load_narrative_seed(conn, _SEED)
+    assert eras == 2
+    assert events == 2
+    assert conn.execute("SELECT COUNT(*) FROM org_era").fetchone()[0] == 2
+    assert conn.execute("SELECT COUNT(*) FROM org_event").fetchone()[0] == 2
+
+
+def test_load_narrative_seed_is_idempotent():
+    conn = connect(":memory:")
+    init_schema(conn)
+    load_narrative_seed(conn, _SEED)
+    load_narrative_seed(conn, _SEED)
+    assert conn.execute("SELECT COUNT(*) FROM org_era").fetchone()[0] == 2
+    assert conn.execute("SELECT COUNT(*) FROM org_event").fetchone()[0] == 2
+
+
+def test_load_narrative_seed_resolves_church_name():
+    conn = connect(":memory:")
+    load_from_json(conn, _SAMPLE_NARRATIVE)  # loads Lakeview into church table
+    load_narrative_seed(conn, _SEED)
+    row = conn.execute(
+        "SELECT church_id FROM org_event WHERE actor='Christopher D. Otis'"
+    ).fetchone()
+    assert row is not None
+    assert row["church_id"] is not None  # resolved from "Lakeview Christian Life Church"
+
+
+def test_load_narrative_seed_era_links_events():
+    conn = connect(":memory:")
+    init_schema(conn)
+    load_narrative_seed(conn, _SEED)
+    row = conn.execute(
+        "SELECT oe.event_type, era.name AS era_name "
+        "FROM org_event oe JOIN org_era era ON era.id = oe.era_id "
+        "WHERE oe.actor = 'Norman H. James Sr.'"
+    ).fetchone()
+    assert row is not None
+    assert row["era_name"] == "Founding Era"
+
+
+def test_answer_narrative_returns_prose_from_seed():
+    conn = connect(":memory:")
+    init_schema(conn)
+    load_narrative_seed(conn, _SEED)
+    captured = {}
+
+    def fake_chat(messages):
+        captured["user"] = messages[-1]["content"]
+        return "ANTM was founded by James Sr. in 1966."
+
+    result = answer_narrative("how was ANTM founded?", conn, chat_fn=fake_chat)
+    assert result == "ANTM was founded by James Sr. in 1966."
+    # context must include era summaries and event descriptions
+    assert "Founding Era" in captured["user"]
+    assert "James Sr." in captured["user"] or "Norman" in captured["user"]
+
+
+def test_answer_narrative_includes_otis_events():
+    conn = connect(":memory:")
+    init_schema(conn)
+    load_narrative_seed(conn, _SEED)
+    captured = {}
+
+    def fake_chat(messages):
+        captured["user"] = messages[-1]["content"]
+        return "In 2023, Otis removed the James family."
+
+    answer_narrative("what happened in 2023?", conn, chat_fn=fake_chat)
+    assert "Otis" in captured["user"]
+    assert "expulsion" in captured["user"].lower() or "2023" in captured["user"]
+
+
+def test_answer_narrative_returns_not_found_when_no_data():
+    conn = connect(":memory:")
+    init_schema(conn)
+
+    def boom(messages):
+        raise AssertionError("must not call LLM with no org data")
+
+    result = answer_narrative("what happened in 2023?", conn, chat_fn=boom)
+    assert result == "Not found in source material."
+
+
+def test_route_narrative_keywords():
+    assert route("what was the history of ANTM?") == "structured"
+    assert route("what happened to the jameses?") == "structured"
+    assert route("who is otis?") == "structured"
+    assert route("describe the founding era of antm") == "structured"
+    assert route("how did antm grow over time?") == "structured"
+
+
+def test_answer_structured_narrative_branch():
+    conn = connect(":memory:")
+    init_schema(conn)
+    load_narrative_seed(conn, _SEED)
+    captured = {}
+
+    def fake_chat(messages):
+        captured["user"] = messages[-1]["content"]
+        return "ANTM history: ..."
+
+    result = answer_structured("describe the history of ANTM", conn, chat_fn=fake_chat)
+    assert result != "Not found in source material."
+    assert "Founding Era" in captured["user"]

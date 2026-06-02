@@ -1,0 +1,105 @@
+{
+  "doctrines": [
+    {
+      "slug": "education_and_kingdom_life",
+      "label": "Education and Kingdom Life",
+      "description": "The newsletters emphasize that Christian education is a means to impart a sound Christian faith and align with the kingdom lifestyle, distinguishing it from worldly education systems."
+    },
+    {
+      "slug": "water_baptism",
+      "label": "Water Baptism",
+      "description": "Water baptism is mentioned as a significant spiritual milestone, with several instances of individuals being baptized, indicating its importance in the faith journey."
+    },
+    {
+      "slug": "apostolic_authority",
+      "label": "Apostolic Authority",
+      "description": "The newsletters frequently reference the guidance and leading of apostles, such as Pastor Sinclair and others, highlighting their role in church decisions and expansions."
+    },
+    {
+      "slug": "sanctification",
+      "label": "Sanctification",
+      "description": "Sanctification is discussed in the context of spiritual growth and the process of becoming more like Christ, often linked with the Holy Spirit's work in the lives of believers."
+    },
+    {
+      "slug": "leadership_and_service",
+      "label": "Leadership and Service",
+      "description": "Leadership is portrayed as a calling involving service, teaching, and spiritual guidance, with examples of individuals taking on roles in ministry and church operations."
+    },
+    {
+      "slug": "kingdom_of_god",
+      "label": "Kingdom of God",
+      "description": "The Kingdom of God is a central theme, with messages and discussions focusing on its reality, the remnant, and the expectation of its expansion and fulfillment."
+    },
+    {
+      "slug": "ministry_training_school",
+      "label": "Ministry Training School",
+      "description": "The Ministry Training School is highlighted as a vital part of church education, preparing individuals for spiritual leadership and service through structured learning and mentorship."
+    },
+    {
+      "slug": "church_growth_and_missions",
+      "label": "Church Growth and Missions",
+      "description": "The newsletters document the growth of churches and the establishment of new congregations, often through the efforts of apostolic leadership and divine calling."
+    },
+    {
+      "slug": "parental_involvement",
+      "label": "Parental Involvement",
+      "description": "Parental involvement in education and spiritual life is emphasized as essential, with a focus on the role of parents in shaping the Christian character of children."
+    },
+    {
+      "slug": "spiritual_discipline",
+      "label": "Spiritual Discipline",
+      "description": "Spiritual discipline is discussed in the context of overcoming sin and growing in faith, with references to biblical passages like Hebrews 12, which encourage perseverance through trials."
+    },
+    {
+      "slug": "apostolic_journey",
+      "label": "Apostolic Journey",
+      "description": "The apostolic journey is depicted as a divine calling involving travel, ministry, and the establishment of new churches, often guided by the Holy Spirit."
+    },
+    {
+      "slug": "christian_life_class",
+      "label": "Christian Life Class",
+      "description": "The Christian Life Class is presented as a key component of spiritual education, providing instruction and fellowship for believers to grow in their faith."
+    },
+    {
+      "slug": "church_anniversaries",
+      "label": "Church Anniversaries",
+      "description": "Church anniversaries are celebrated as significant milestones, reflecting on past growth and looking forward to future ministry and spiritual renewal."
+    },
+    {
+      "slug": "remnant_theology",
+      "label": "Remnant Theology",
+      "description": "The concept of the remnant is discussed as a group of faithful believers who remain true to God's purposes, often in the context of spiritual trials and perseverance."
+    },
+    {
+      "slug": "church_fellowship",
+      "label": "Church Fellowship",
+      "description": "Church fellowship is highlighted as a vital aspect of Christian life, emphasizing unity, shared purpose, and mutual support among believers."
+    },
+    {
+      "slug": "spiritual_revelation",
+      "label": "Spiritual Revelation",
+      "description": "Spiritual revelation is mentioned as a key aspect of faith, often linked to the Holy Spirit's guidance and the transformative impact of divine truth on believers."
+    },
+    {
+      "slug": "apostolic_calling",
+      "label": "Apostolic Calling",
+      "description": "Apostolic calling is portrayed as a divine assignment involving leadership, teaching, and the expansion of the church, often accompanied by spiritual experiences and guidance."
+    },
+    {
+      "slug": "spiritual_growth",
+      "label": "Spiritual Growth",
+      "description": "Spiritual growth is emphasized as a continuous process, involving the Holy Spirit's work, the study of Scripture, and the pursuit of a deeper relationship with God."
+    },
+    {
+      "slug": "church_council",
+      "label": "Church Council",
+      "description": "The church council is depicted as a governing body involved in planning and decision-making, particularly in events like anniversaries and church development."
+    },
+    {
+      "slug": "spiritual_discipline_and_discipline",
+      "label": "Spiritual Discipline and Discipline",
+      "description": "Spiritual discipline and the concept of divine discipline are discussed in the context of growth, perseverance, and the importance of obedience to God's will."
+    }
+  ],
+  "source": "newsletter_chunks"
+}
